@@ -1,0 +1,402 @@
+import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import {
+  Activity, Aperture, Box, ChevronDown, CircleHelp, Crosshair, Droplet, Flame, Layers3,
+  Maximize, Minimize, Mouse, Pause, Play, Power, RotateCcw, ScanLine, Settings2, Tags, Volume2, VolumeX,
+} from 'lucide-react'
+import { createSynth } from '../audio/synth'
+import { fuelTint } from '../engine/components/fuel-layout'
+import type { PartInfo } from '../engine/components/catalog'
+import { acousticLoad, advanceRevs, revTarget } from '../engine/kinematics/revs'
+import { effectiveCompressionRatio, engineState } from '../engine/kinematics/mechanism'
+import { mm, rodAdjustment, specification as spec, wrap, type CylinderId } from '../engine/specifications/b4d'
+import type { Fuel } from '../engine/telemetry/performance'
+import { burnDuration, cams, defaultTiming, firingAngle, ignitionAge, injectionPulse, injectionWindow, mixtureInflow, sparkDuration, valveWindow, type Timing } from '../engine/timing/cycle'
+import { mountViewport } from '../scene/rendering/viewport'
+import { modes, type Mode, type SceneOptions } from '../scene/view'
+import { format, IconButton, Range } from './controls/inputs'
+import { Pedals } from './controls/Pedals'
+import { Telemetry } from './dashboard/Telemetry'
+import { Charts } from './panels/Charts'
+import { Dialog } from './panels/Dialog'
+import { Parts } from './panels/Parts'
+
+const modeIcons = [Box, Layers3, Aperture, ScanLine, Flame, Droplet, Crosshair]
+const playbackRates = [.01, .1, .25, .5, 1]
+const flameInspectionAge = Math.round(burnDuration * 2 / 3)
+const defaultCamera = (mode: Mode) => mode === 'injection' ? 'fuel' : mode === 'combustion' ? 'chamber' : 'studio'
+const initialOptions: SceneOptions = {
+  mode: 'cutaway', opacity: .26, explosion: .7, selected: 'piston-2', cylinder: 1,
+  labels: false, quality: 'auto', particles: .8, camera: 'studio', cameraRevision: 0,
+}
+const initialAngle = 19
+
+export function App() {
+  const [options, setOptions] = useState(initialOptions)
+  const [timing, setTiming] = useState(defaultTiming)
+  const [angle, setAngle] = useState(initialAngle)
+  const [target, setTarget] = useState<number>(spec.idleRpm)
+  const [liveRpm, setLiveRpm] = useState(0)
+  const [pedalDown, setPedalDown] = useState(false)
+  const [rate, setRate] = useState(.01)
+  const [fuel, setFuel] = useState<Fuel>('ethanol')
+  const [on, setOn] = useState(false)
+  const [paused, setPaused] = useState(false)
+  const [sound, setSound] = useState(true)
+  const [volume, setVolume] = useState(.42)
+  const [fullscreen, setFullscreen] = useState(false)
+  const [pane, setPane] = useState<'telemetry' | 'parts'>('telemetry')
+  const [dialog, setDialog] = useState<'settings' | 'charts' | 'reference'>()
+  const [status, setStatus] = useState<'loading' | 'ready' | 'lost' | 'error'>('loading')
+  const [parts, setParts] = useState<PartInfo[]>([])
+  const stage = useRef<HTMLElement>(null)
+  const labels = useRef<HTMLDivElement>(null)
+  const [synth] = useState(createSynth)
+  const simulation = useRef({ angle: initialAngle, rpm: 0, sampleTime: 0 })
+  const current = useRef({ options, timing, on, paused, target, rate, sound, volume, pedalDown })
+  current.current = { options, timing, on, paused, target, rate, sound, volume, pedalDown }
+  const tint = modes.find(m => m.id === options.mode)!
+  const change = (patch: Partial<SceneOptions>) => setOptions(o => ({ ...o, ...patch }))
+  const adjust = (patch: Partial<Timing>) => setTiming(t => ({ ...t, ...patch }))
+
+  useEffect(() => {
+    let close: (() => void) | undefined
+    const audio = synth
+    try {
+      close = mountViewport(stage.current!, labels.current!, {
+        parts: setParts,
+        select: id => {
+          setOptions(o => ({ ...o, selected: id }))
+          setPane('parts')
+        },
+        status: setStatus,
+        frame: () => {
+          const { options, timing } = current.current
+          return { state: engineState(simulation.current.angle, timing), timing, options }
+        },
+      })
+    } catch (error) {
+      console.error('Falha ao iniciar o visualizador 3D', error)
+      setStatus('error')
+    }
+    let lastFrame = performance.now(), frame = 0
+    function update(now: number) {
+      frame = requestAnimationFrame(update)
+      const dt = Math.min(.1, Math.max(0, (now - lastFrame) / 1000))
+      lastFrame = now
+      const { timing, on, paused, target, rate, sound, volume, pedalDown } = current.current
+      if (!on || paused || document.hidden) return
+      const clock = simulation.current
+      const rpmGoal = revTarget(target, pedalDown)
+      const rpmBefore = clock.rpm
+      clock.rpm = advanceRevs(rpmBefore, rpmGoal, dt)
+      clock.angle += 3 * (rpmBefore + clock.rpm) * rate * dt
+      if (sound && volume > 0) audio.play({
+        rpm: clock.rpm, angle: clock.angle, load: acousticLoad(clock.rpm, rpmGoal), volume, advance: timing.advance,
+      })
+      clock.sampleTime += dt
+      if (clock.sampleTime >= 1 / 20) {
+        setAngle(wrap(clock.angle, 720))
+        setLiveRpm(Math.round(clock.rpm))
+        clock.sampleTime = 0
+      }
+    }
+    frame = requestAnimationFrame(update)
+    const onFullscreen = () => setFullscreen(document.fullscreenElement === stage.current)
+    const releasePedal = () => setPedalDown(false)
+    const onVisibility = () => {
+      if (document.hidden) {
+        releasePedal()
+        audio.silence()
+      }
+    }
+    window.addEventListener('blur', releasePedal)
+    document.addEventListener('visibilitychange', onVisibility)
+    document.addEventListener('fullscreenchange', onFullscreen)
+    return () => {
+      cancelAnimationFrame(frame)
+      close?.()
+      audio.dispose()
+      window.removeEventListener('blur', releasePedal)
+      document.removeEventListener('visibilitychange', onVisibility)
+      document.removeEventListener('fullscreenchange', onFullscreen)
+    }
+  }, [synth])
+  useEffect(() => {
+    if (!sound || !on || paused || !volume) synth.silence()
+  }, [sound, volume, on, paused, synth])
+
+  function enableSound() {
+    void synth.enable().catch(() => setSound(false))
+  }
+
+  function toggleSound() {
+    setSound(!sound)
+    if (sound) synth.silence()
+    else enableSound()
+  }
+  function setMode(mode: Mode) {
+    change({ mode, camera: defaultCamera(mode) })
+    if (mode === 'isolated') setPane('parts')
+    if (mode === 'combustion' || mode === 'injection') setPane('telemetry')
+    if (mode === 'injection' && (!on || paused)) inspectPulse(options.cylinder)
+    if (mode === 'combustion' && (!on || paused)) inspectIgnition(options.cylinder, flameInspectionAge)
+  }
+
+  function inspectPulse(cylinder: CylinderId) {
+    const pulse = injectionWindow(timing)
+    seek(wrap(firingAngle(cylinder) + pulse.start + pulse.duration / 2, 720))
+  }
+
+  function inspectIgnition(cylinder: CylinderId, age: number) {
+    seek(wrap(firingAngle(cylinder) - timing.advance + age, 720))
+  }
+
+  function selectCylinder(cylinder: CylinderId) {
+    change({ cylinder })
+    if (options.mode === 'injection' && (!on || paused)) inspectPulse(cylinder)
+    if (options.mode === 'combustion' && (!on || paused)) inspectIgnition(cylinder, flameInspectionAge)
+  }
+
+  function seek(value: number) {
+    synth.silence()
+    setPedalDown(false)
+    simulation.current.angle = value
+    setAngle(value)
+    setPaused(true)
+  }
+
+  function runOrPause() {
+    setAngle(wrap(simulation.current.angle, 720))
+    setPedalDown(false)
+    if (!paused) synth.silence()
+    else if (on && sound) enableSound()
+    setPaused(!paused)
+  }
+
+  function power() {
+    setPedalDown(false)
+    const clock = simulation.current
+    if (on) {
+      synth.silence()
+      clock.rpm = 0
+      setLiveRpm(0)
+      setAngle(wrap(clock.angle, 720))
+      setOn(false)
+    } else {
+      if (sound) enableSound()
+      clock.rpm = spec.idleRpm
+      clock.sampleTime = 0
+      setLiveRpm(spec.idleRpm)
+      setOn(true)
+      setPaused(false)
+    }
+  }
+  function demonstrate(part: PartInfo) {
+    const id = part.index === 1 || part.index === 2 || part.index === 3 ? part.index : options.cylinder
+    if (part.kind === 'injector') {
+      change({ mode: 'injection', cylinder: id, camera: 'fuel' })
+      setPane('telemetry')
+      inspectPulse(id)
+      return
+    }
+    const local = part.kind === 'plug' ? 720 - timing.advance - 10
+      : part.kind === 'intake' || part.kind === 'intakecam' ? cams.intake.center - 55
+      : part.kind === 'exhaust' || part.kind === 'exhaustcam' ? cams.exhaust.center - 55 : 0
+    const combustion = ['plug', 'intake', 'exhaust'].includes(part.kind)
+    const mode = combustion ? 'combustion' : 'cutaway'
+    change({ mode, cylinder: id, camera: defaultCamera(mode) })
+    seek(wrap(local + firingAngle(id), 720))
+    setRate(.01)
+    setTarget(spec.idleRpm)
+    simulation.current.rpm = spec.idleRpm
+    setLiveRpm(spec.idleRpm)
+    if (sound) enableSound()
+    setOn(true)
+    setPaused(false)
+  }
+
+  async function toggleFullscreen() {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen()
+      else await stage.current?.requestFullscreen()
+    } catch { setFullscreen(false) }
+  }
+
+  const effectiveTarget = revTarget(target, pedalDown)
+  const engine = engineState(angle, timing)
+  const statusLabel = !on ? 'Desligado' : paused ? 'Pausado' : 'Em funcionamento'
+  const currentCylinder = engine.cylinders[options.cylinder - 1]
+  const sinceIgnition = ignitionAge(currentCylinder.phase, timing)
+  const sparking = sinceIgnition < sparkDuration
+  const burning = sinceIgnition < burnDuration
+
+  return <>
+    <header className="topbar">
+      <div className="topbar-inner">
+        <div className="brand">
+          <span className="brand-mark"><Box size={19} strokeWidth={1.65} /></span>
+          <span>Simulador <strong>SCe</strong></span>
+        </div>
+        <nav aria-label="Ferramentas do simulador">
+          <button className="top-button" onClick={() => setDialog('reference')}><CircleHelp size={17} /> Ficha técnica</button>
+          <button className="top-button" onClick={() => setDialog('settings')}><Settings2 size={17} /> Ajustes</button>
+        </nav>
+      </div>
+    </header>
+
+    <main>
+      <div className="hero-heading">
+        <div>
+          <div className="kicker"><i /> SANDERO 2018 <span /> BRASIL</div>
+          <h1>RENAULT 1.0 <em>SCe</em></h1>
+        </div>
+        <dl className="hero-spec" aria-label="Especificações do motor">
+          <div><dt>Código</dt><dd>B4D HS</dd></div>
+          <div><dt>Cilindrada</dt><dd>999 <small>cm³</small></dd></div>
+          <div><dt>Arquitetura</dt><dd>3 cil. <small>·</small> 12V</dd></div>
+        </dl>
+      </div>
+
+      <div className="workspace">
+        <div className="viewer">
+          <div className="mode-bar" aria-label="Modo de visualização">
+            {modes.map(({ id, label }, i) => {
+              const Icon = modeIcons[i]
+              return <button type="button" data-mode={id} key={id} aria-pressed={options.mode === id} onClick={() => setMode(id)}><Icon size={16} /> <span>{label}</span></button>
+            })}
+          </div>
+          <section ref={stage} className="stage" data-testid="stage" data-state={status} data-mode={options.mode} aria-label="Visualizador 3D">
+            <div className="stage-grid" aria-hidden="true" />
+            <div ref={labels} className="labels-layer" />
+            <div className="stage-top">
+              <div className="view-readout"><span>{tint.label}</span><small>{tint.detail}</small></div>
+              <div className="stage-tools">
+                <label className="camera-select" title="Posição da câmera">
+                  <select aria-label="Posição da câmera" value={options.camera} onChange={event => change({ camera: event.target.value as SceneOptions['camera'], cameraRevision: options.cameraRevision + 1 })}>
+                    <option value="studio">Perspectiva</option>
+                    <option value="front">Frontal</option>
+                    <option value="timing">Distribuição</option>
+                    <option value="exhaust">Escape</option>
+                    <option value="fuel">Detalhe do injetor</option>
+                    <option value="chamber">Detalhe da câmara</option>
+                  </select><ChevronDown size={13} />
+                </label>
+                <IconButton label="Rótulos 3D" pressed={options.labels} onClick={() => change({ labels: !options.labels })}><Tags size={16} /></IconButton>
+                <IconButton label="Recentrar câmera" onClick={() => change({ camera: defaultCamera(options.mode), cameraRevision: options.cameraRevision + 1 })}><RotateCcw size={16} /></IconButton>
+                <IconButton label={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'} onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}</IconButton>
+              </div>
+            </div>
+            {status !== 'ready' && <div className="stage-empty" role="status">
+              {status === 'loading' ? 'Preparando o motor 3D…' : status === 'lost' ? 'Aguardando a recuperação da sessão WebGL…' : 'WebGL 2 indisponível neste navegador.'}
+            </div>}
+            {options.mode === 'combustion' && <div className="mode-overlay combustion-note" style={{ '--phase': burning ? '#ffad54' : currentCylinder.stroke.color } as CSSProperties}>
+              <strong>Cilindro {options.cylinder} · {sparking ? 'Centelha' : burning ? 'Frente de chama' : currentCylinder.stroke.name}</strong>
+              <p>{sparking ? 'A vela acende a mistura comprimida.' : burning ? 'A chama se espalha a partir da vela.' : currentCylinder.stroke.help}</p>
+              <div className="inspection-actions">
+                <button type="button" className="secondary" onClick={() => inspectIgnition(options.cylinder, 1)}>Ver centelha</button>
+                <button type="button" className="secondary" onClick={() => inspectIgnition(options.cylinder, flameInspectionAge)}>Ver chama</button>
+              </div>
+            </div>}
+            {options.mode === 'injection' && <div className="mode-overlay injection-note" style={{ '--phase': fuelTint } as CSSProperties}>
+              <strong>Injetor {options.cylinder} · {injectionPulse(currentCylinder.phase, timing) > 0 ? 'Pulverizando' : 'Fechado'}</strong>
+              <p>{mixtureInflow(currentCylinder.phase, currentCylinder.intake, timing) > .01
+                ? 'Mistura entrando no cilindro pelas válvulas de admissão.'
+                : 'O jato dourado pulveriza combustível no duto, antes das válvulas.'}</p>
+              <div className="inspection-actions">
+                <button type="button" className="secondary" onClick={() => inspectPulse(options.cylinder)}>Congelar jato</button>
+                <button type="button" className="secondary" onClick={() => seek(wrap(firingAngle(options.cylinder) + valveWindow('intake', timing).center, 720))}>Ver mistura entrar</button>
+              </div>
+            </div>}
+            {options.mode === 'exploded' && <div className="mode-overlay"><Range label="Desmontagem" value={options.explosion * 100} max={100} display={`${Math.round(options.explosion * 100)}%`} onChange={value => change({ explosion: value / 100 })} compact /></div>}
+            {options.mode === 'xray' && <div className="mode-overlay"><Range label="Transparência" value={Math.round((1 - options.opacity) * 100)} min={5} max={95} display={`${Math.round((1 - options.opacity) * 100)}%`} onChange={value => change({ opacity: 1 - value / 100 })} compact /></div>}
+            <div className="stage-foot">
+              <span><Mouse size={14} /> Arraste para orbitar <b>·</b> Role para aproximar</span>
+              <span className="axis" aria-hidden="true"><i /><i /><i /><b>X</b><b>Y</b><b>Z</b></span>
+            </div>
+          </section>
+          <section className="transport" aria-label="Controles de simulação">
+            <div className="transport-actions">
+              <button className={`power ${on ? 'online' : ''}`} onClick={power}><Power size={17} /> {on ? 'Desligar' : 'Ligar motor'}</button>
+              <IconButton label={paused ? 'Retomar simulação' : 'Pausar simulação'} onClick={runOrPause}>{paused ? <Play size={17} /> : <Pause size={17} />}</IconButton>
+              <IconButton label={sound ? 'Silenciar áudio sintético' : 'Ativar áudio sintético'} pressed={sound} onClick={toggleSound}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</IconButton>
+            </div>
+            <div className="transport-sliders">
+              <Range label="RPM alvo" value={pedalDown ? effectiveTarget : target} max={spec.rpmLimit}
+                display={`${format(pedalDown ? effectiveTarget : target)} rpm`} onChange={value => { setPedalDown(false); setTarget(value) }} />
+              <Range label="Ângulo manual" value={Math.floor(angle)} max={720} display={`${Math.floor(angle)}°`} onChange={seek} />
+            </div>
+            <label className="speed"><span>Velocidade</span>
+              <span className="select-wrap"><select aria-label="Velocidade da animação" value={rate} onChange={event => setRate(+event.target.value)}>
+                {playbackRates.map(r => <option key={r} value={r}>{String(r).replace('.', ',')}×</option>)}
+              </select><ChevronDown size={14} /></span>
+            </label>
+            <Pedals available={on && !paused} held={pedalDown} hold={setPedalDown}
+              tap={() => setTarget(value => Math.min(spec.rpmLimit, Math.max(spec.idleRpm, value) + 500))}
+              release={() => { setPedalDown(false); setTarget(spec.idleRpm) }} />
+          </section>
+        </div>
+
+        <aside className="dashboard" aria-label="Painel de inspeção">
+          <div className="panel-tabs">
+            <button aria-pressed={pane === 'telemetry'} onClick={() => setPane('telemetry')}><Activity size={16} /> Telemetria</button>
+            <button aria-pressed={pane === 'parts'} onClick={() => setPane('parts')}><Box size={16} /> Peças</button>
+          </div>
+          <div className="panel-content">
+            {pane === 'telemetry' ? <Telemetry rpm={liveRpm} engine={engine} angle={angle} timing={timing}
+              cylinder={options.cylinder} onCylinder={selectCylinder} fuel={fuel} onCharts={() => setDialog('charts')} />
+              : <Parts parts={parts} selected={options.selected} onSelect={selected => change({ selected })}
+                isolate={() => setMode('isolated')} demonstrate={demonstrate} />}
+          </div>
+          <div className="panel-footer"><i className={on && !paused ? 'live' : ''} /> {statusLabel}</div>
+        </aside>
+      </div>
+
+      <footer className="footnote"><span>Modelo 3D educacional</span><span>Ciclo Otto de quatro tempos <b>·</b> Ignição 1–2–3</span></footer>
+    </main>
+
+    {dialog === 'charts' && <Dialog title="Gráficos da simulação" close={() => setDialog(undefined)}>
+      <Charts fuel={fuel} rpm={liveRpm} cylinder={options.cylinder} angle={angle} timing={timing} />
+    </Dialog>}
+    {dialog === 'reference' && <Dialog title="Ficha técnica" close={() => setDialog(undefined)}>
+      <div className="reference">
+        <p>Renault Sandero 2018 brasileiro · B4D HS (B4D 401) · BR10DE HighSpec Flex Fuel X52</p>
+        <dl className="readouts">
+          <div><dt>Diâmetro × curso</dt><dd>71 × 84,1 mm</dd></div>
+          <div><dt>Taxa de compressão</dt><dd>12:1</dd></div>
+          <div><dt>Potência de catálogo</dt><dd>{spec.ethanol.powerCv} / {spec.gasoline.powerCv} cv a {format(spec.peakPowerRpm)} rpm</dd></div>
+          <div><dt>Torque máximo</dt><dd>10,5 / 10,2 kgfm a 3.500 rpm</dd></div>
+          <div><dt>Distribuição</dt><dd>DOHC, 12V, dupla fase variável</dd></div>
+          <div><dt>Alimentação</dt><dd>Injeção multiponto sequencial</dd></div>
+        </dl>
+        <p>Valores de etanol e gasolina, respectivamente. O gráfico segue o catálogo brasileiro a {format(spec.peakPowerRpm)} rpm. O manual de 2018 lista {format(spec.manualPowerRpm)} rpm e registra avanço inicial de {spec.initialTiming}° ± 2°.</p>
+        <p>Os ângulos das válvulas, a pressão e as curvas fora dos picos são aproximações didáticas.</p>
+        <p>O coletor de escape integra o cabeçote, com o catalisador fixado à saída comum. O óleo troca calor com o líquido de arrefecimento.</p>
+      </div>
+    </Dialog>}
+    {dialog === 'settings' && <Dialog title="Ajustes" close={() => setDialog(undefined)}>
+      <div className="setting-grid">
+        <section>
+          <h3>Sincronismo didático</h3>
+          <Range label="Avanço de ignição" value={timing.advance} max={32} display={`${timing.advance}° APMS`} onChange={advance => adjust({ advance })} compact />
+          <Range label="Fase de admissão" value={timing.intakePhase} min={-20} max={30} display={`${timing.intakePhase}°`} onChange={intakePhase => adjust({ intakePhase })} compact />
+          <Range label="Fase de escape" value={timing.exhaustPhase} min={-20} max={30} display={`${timing.exhaustPhase}°`} onChange={exhaustPhase => adjust({ exhaustPhase })} compact />
+          <Range label="Duração da abertura" value={timing.duration} min={180} max={246} display={`${timing.duration}°`} onChange={duration => adjust({ duration })} compact />
+          <Range label="Abertura máxima" value={timing.lift * 1000} min={3} max={9} step={.5} display={`${format(timing.lift * 1000, 1)} mm`} onChange={lift => adjust({ lift: mm(lift) })} compact />
+          <Range label="Comprimento da biela" value={Math.round(timing.rodLength * 10000) / 10}
+            min={rodAdjustment.min} max={rodAdjustment.max} step={rodAdjustment.step}
+            display={`${format(timing.rodLength * 1000, 1)} mm`} onChange={rodLength => adjust({ rodLength: mm(rodLength) })} compact />
+          <p className="setting-note">Taxa geométrica calculada com esta biela <strong>{format(effectiveCompressionRatio(timing.rodLength), 2)}:1</strong></p>
+          <button className="secondary" onClick={() => setTiming(defaultTiming)}><RotateCcw size={15} /> Restaurar sincronismo</button>
+        </section>
+        <section>
+          <h3>Visualização e áudio</h3>
+          <label className="setting-select">Combustível<span className="select-wrap"><select aria-label="Combustível" value={fuel} onChange={event => setFuel(event.target.value as Fuel)}><option value="ethanol">Etanol</option><option value="gasoline">Gasolina</option></select><ChevronDown size={14} /></span></label>
+          <label className="setting-select">Qualidade<span className="select-wrap"><select aria-label="Qualidade gráfica" value={options.quality} onChange={event => change({ quality: event.target.value as SceneOptions['quality'] })}><option value="auto">Adaptativa</option><option value="high">Alta · AO e bloom</option><option value="low">Baixa</option></select><ChevronDown size={14} /></span></label>
+          <Range label="Densidade de partículas" value={options.particles * 100} max={100} display={`${Math.round(options.particles * 100)}%`} onChange={value => change({ particles: value / 100 })} compact />
+          <Range label="Volume sintético" value={volume * 100} max={100} display={`${Math.round(volume * 100)}%`} onChange={value => setVolume(value / 100)} compact />
+          <p className="setting-note">O áudio sintético segue a rotação efetiva em tempo real, inclusive durante a visualização em câmera lenta.</p>
+        </section>
+      </div>
+    </Dialog>}
+  </>
+}

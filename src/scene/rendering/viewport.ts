@@ -1,0 +1,381 @@
+import * as T from 'three'
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
+import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import { Assembly, type Part } from '../../engine/components/assembly'
+import { buildLower } from '../../engine/components/lower'
+import { buildHead } from '../../engine/components/head'
+import { buildDistribution } from '../../engine/components/drivetrain'
+import { buildExterior } from '../../engine/components/exterior'
+import type { PartInfo } from '../../engine/components/catalog'
+import { clearShapeCache } from '../../engine/geometry/shapes'
+import type { EngineState } from '../../engine/kinematics/mechanism'
+import { cylinderX, deck } from '../../engine/specifications/b4d'
+import type { Timing } from '../../engine/timing/cycle'
+import { addStudio } from '../lighting/studio'
+import { createFuelSpray } from '../effects/fuel'
+import { createGases } from '../effects/gases'
+import { makeCamera } from '../camera/orbit'
+import type { SceneOptions } from '../view'
+
+type Frame = { state: EngineState, timing: Timing, options: SceneOptions }
+type Callbacks = {
+  frame: () => Frame
+  parts: (parts: PartInfo[]) => void
+  select: (id: string) => void
+  status: (state: 'ready' | 'lost') => void
+}
+
+export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callbacks: Callbacks) {
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
+  renderer.setClearColor(0x000000, 0)
+  renderer.localClippingEnabled = true
+  renderer.outputColorSpace = T.SRGBColorSpace
+  renderer.toneMapping = T.ACESFilmicToneMapping
+  renderer.toneMappingExposure = 1.04
+  renderer.shadowMap.enabled = true
+  renderer.shadowMap.autoUpdate = false
+  renderer.shadowMap.type = T.PCFShadowMap
+  const canvas = renderer.domElement
+  canvas.tabIndex = 0
+  canvas.setAttribute('aria-label', 'Modelo tridimensional do motor Renault')
+  host.prepend(canvas)
+
+  const scene = new T.Scene()
+  const rig = makeCamera(canvas)
+  const { camera, controls } = rig
+  const studio = addStudio(scene, renderer)
+  const engine = new Assembly()
+  buildLower(engine)
+  const updateLobes = buildHead(engine)
+  buildDistribution(engine)
+  buildExterior(engine)
+  scene.add(engine.root)
+  const gases = createGases(scene)
+  const fuel = createFuelSpray(scene)
+  const inspectable = engine.parts.filter(p => p.section !== 'cap' || p.info.kind === 'chamber')
+  callbacks.parts(inspectable.map(p => p.info))
+  const index = new Map(engine.parts.map(p => [p.info.id, p]))
+  const visibleMeshes: T.Mesh[] = []
+  const originals = new Map<T.Mesh, T.Material>()
+  for (const part of engine.parts) part.object.traverse(object => {
+    if (object instanceof T.Mesh) {
+      object.userData.owner = part
+      originals.set(object, object.material)
+    }
+  })
+
+  let pipeline: { composer: EffectComposer, dispose: () => void } | undefined
+  function highQuality() {
+    if (pipeline) return pipeline
+    // A float render target keeps emissive light above the bloom threshold.
+    const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 2 }))
+    const render = new RenderPass(scene, camera)
+    const occlusion = new GTAOPass(scene, camera, 1, 1)
+    occlusion.updateGtaoMaterial({ radius: .018, thickness: .012, distanceFallOff: .6, samples: 8 })
+    const bloom = new UnrealBloomPass(new T.Vector2(1, 1), .12, .32, 1.18)
+    const output = new OutputPass()
+    for (const pass of [render, occlusion, bloom, output]) composer.addPass(pass)
+    pipeline = { composer, dispose: () => {
+      for (const pass of [render, occlusion, bloom, output]) pass.dispose()
+      composer.dispose()
+    } }
+    return pipeline
+  }
+
+  const labelTargets = ['piston-1', 'piston-2', 'piston-3', 'crank', 'intakecam', 'chain', 'manifold', 'cover', 'rail', 'injector-1', 'injector-2', 'injector-3']
+  const labels = labelTargets.flatMap(id => {
+    const part = index.get(id)
+    if (!part) return []
+    const element = document.createElement('button')
+    element.className = 'part-tag'
+    element.textContent = part.info.name
+    element.addEventListener('click', () => callbacks.select(id))
+    element.hidden = true
+    labelLayer.append(element)
+    return [{ part, element }]
+  })
+
+  const ray = new T.Raycaster()
+  const coords = new T.Vector2()
+  const outline = new T.LineSegments(new T.BufferGeometry(), new T.LineBasicMaterial({
+    color: 0xffce58, transparent: true, opacity: .64, depthTest: true,
+  }))
+  outline.matrixAutoUpdate = false
+  outline.frustumCulled = false
+  outline.visible = false
+  scene.add(outline)
+  const emptyOutline = outline.geometry
+  const edgeCache = new Map<T.BufferGeometry, T.EdgesGeometry>()
+  let needsRender = true
+  let needsShadow = true
+  const cameraChanged = () => { needsRender = true }
+  controls.addEventListener('change', cameraChanged)
+  let hovered: T.Mesh | undefined
+  let previous: SceneOptions | undefined
+  let pointerDown: [number, number] | undefined
+  let dragging = false
+  function pick(event: PointerEvent) {
+    const rect = canvas.getBoundingClientRect()
+    coords.set((event.clientX - rect.left) / rect.width * 2 - 1, 1 - (event.clientY - rect.top) / rect.height * 2)
+    ray.setFromCamera(coords, camera)
+    let translucent: T.Mesh | undefined
+    for (const { object, point } of ray.intersectObjects(visibleMeshes, false)) {
+      const mesh = object as T.Mesh
+      const material = mesh.material as T.Material
+      if (originals.get(mesh)?.transparent || material.clippingPlanes?.some(plane => plane.distanceToPoint(point) < 0)) continue
+      if (!material.transparent) return mesh
+      translucent ??= mesh
+    }
+    return translucent
+  }
+  function clearHover() {
+    if (hovered) needsRender = true
+    hovered = undefined
+    outline.visible = false
+    canvas.style.cursor = ''
+  }
+  function pointerMove(event: PointerEvent) {
+    if (pointerDown && Math.hypot(event.clientX - pointerDown[0], event.clientY - pointerDown[1]) > 5) dragging = true
+    if (event.pointerType !== 'mouse' || dragging) return
+    const mesh = pick(event)
+    if (!mesh) { clearHover(); return }
+    needsRender = true
+    hovered = mesh
+    if (!edgeCache.has(mesh.geometry)) edgeCache.set(mesh.geometry, new T.EdgesGeometry(mesh.geometry, 28))
+    outline.geometry = edgeCache.get(mesh.geometry)!
+    outline.material.clippingPlanes = (mesh.material as T.Material).clippingPlanes
+    outline.visible = !('isInstancedMesh' in mesh)
+    canvas.style.cursor = 'pointer'
+  }
+  function start(event: PointerEvent) { if (event.button === 0) { pointerDown = [event.clientX, event.clientY]; dragging = false } }
+  function finish(event: PointerEvent) {
+    if (pointerDown && !dragging && event.button === 0) {
+      const part = pick(event)?.userData.owner as Part | undefined
+      if (part) {
+        const canonical = inspectable.find(p => p === part || (p.info.kind === part.info.kind && p.info.index === part.info.index && part.section === 'cap'))
+        if (canonical) callbacks.select(canonical.info.id)
+      }
+    }
+    pointerDown = undefined
+    dragging = false
+  }
+  canvas.addEventListener('pointermove', pointerMove)
+  canvas.addEventListener('pointerleave', clearHover)
+  canvas.addEventListener('pointerdown', start)
+  canvas.addEventListener('pointerup', finish)
+
+  const variants = new Map<string, T.Material>()
+  function appearance(material: T.Material, clip: boolean, fade: boolean, opacity: number) {
+    if (!clip && !fade) return material
+    const key = `${material.uuid}/${clip}/${fade}`
+    let variant = variants.get(key)
+    if (!variant) {
+      variant = material.clone()
+      if (clip) {
+        variant.clippingPlanes = [engine.sectionPlane]
+        variant.clipShadows = true
+        variant.side = T.DoubleSide
+      }
+      if (fade) {
+        variant.transparent = true
+        variant.depthWrite = false
+      }
+      variants.set(key, variant)
+    }
+    if (fade) variant.opacity = opacity
+    return variant
+  }
+
+  const labelPoint = new T.Vector3()
+  const bounds = new T.Box3()
+  const explode = new T.Vector3()
+  const nearby = new Set(['plug', 'head', 'chamber', 'piston', 'liner', 'intake', 'exhaust', 'spring', 'tappet', 'rod'])
+  const fuelView = new Set(['rail', 'injector', 'manifold', 'throttle', 'head', 'intake', 'liner', 'piston', 'chamber', 'plug', 'block'])
+  function applyOptions(options: SceneOptions) {
+    clearHover()
+    visibleMeshes.length = 0
+    const injection = options.mode === 'injection'
+    const combustion = options.mode === 'combustion'
+    const cut = options.mode === 'cutaway' || combustion
+    for (const part of engine.parts) {
+      const { root, section, exterior, info } = part
+      const isolated = options.mode === 'isolated' && options.selected === info.id
+      root.visible = options.mode === 'isolated' ? isolated
+        : injection ? section !== 'cap' && fuelView.has(info.kind)
+        : combustion && (info.kind === 'rail' || info.kind === 'injector') ? false
+        : section === 'cap' ? cut
+        : !(cut && section === 'hide')
+      const fade = !isolated && (options.mode === 'xray' && exterior
+        || injection && info.kind !== 'rail' && info.kind !== 'injector' && !(info.kind === 'intake' && info.index === options.cylinder)
+        || combustion && (info.index != null && info.index !== options.cylinder || !nearby.has(info.kind)))
+      const opacity = options.mode === 'xray' ? options.opacity : injection ? .10 : .15
+      part.object.traverse(object => {
+        if (!(object instanceof T.Mesh)) return
+        object.material = appearance(originals.get(object)!, cut && section === 'clip', fade, opacity)
+        object.castShadow = !fade && !originals.get(object)!.transparent
+        if (root.visible) visibleMeshes.push(object)
+      })
+    }
+  }
+
+  let width = 1, height = 1, ratio = 1, adaptive = 1.5, quality: SceneOptions['quality'] = 'auto'
+  function resize() {
+    needsRender = true
+    width = Math.max(1, host.clientWidth)
+    height = Math.max(1, host.clientHeight)
+    rig.resize(width / height)
+    ratio = Math.min(window.devicePixelRatio, quality === 'low' ? 1 : quality === 'high' ? 2 : adaptive)
+    renderer.setPixelRatio(ratio)
+    renderer.setSize(width, height, false)
+    if (pipeline) {
+      pipeline.composer.setPixelRatio(ratio)
+      pipeline.composer.setSize(width, height)
+    }
+  }
+  const observer = new ResizeObserver(resize)
+  observer.observe(host)
+  resize()
+  rig.frame('studio')
+  let lost = false
+  const contextLost = (event: Event) => {
+    event.preventDefault()
+    lost = true
+    callbacks.status('lost')
+  }
+  const restored = () => {
+    studio.refreshEnvironment()
+    lost = false
+    needsShadow = true
+    resize()
+    callbacks.status('ready')
+  }
+  canvas.addEventListener('webglcontextlost', contextLost)
+  canvas.addEventListener('webglcontextrestored', restored)
+
+  let last = performance.now(), frameId = 0, average = 1 / 60, frames = 0
+  let previousAngle: number | undefined
+  let previousTiming: Timing | undefined
+  let partMotion = false
+  function draw(now: number) {
+    frameId = requestAnimationFrame(draw)
+    const elapsed = Math.min(.1, Math.max(0, (now - last) / 1000))
+    last = now
+    const { state, timing, options } = callbacks.frame()
+    if (lost) return
+    const { mode } = options
+    if (options.quality !== quality) {
+      quality = options.quality
+      renderer.shadowMap.enabled = quality !== 'low'
+      needsShadow = true
+      if (quality === 'high') highQuality()
+      resize()
+    }
+    average += (elapsed - average) * .04
+    if (++frames % 100 === 0 && quality === 'auto' && window.devicePixelRatio > 1) {
+      const target = average > .024 ? 1 : average < .017 ? 1.5 : adaptive
+      if (target !== adaptive) { adaptive = target; resize() }
+    }
+    const changed = previous == null || previous.mode !== mode || previous.selected !== options.selected
+      || previous.opacity !== options.opacity || previous.cylinder !== options.cylinder
+    if (changed) applyOptions(options)
+    const poseChanged = changed || previousAngle !== state.angle || previousTiming !== timing
+    if (poseChanged) {
+      updateLobes(timing)
+      for (const part of engine.parts) if (part.root.visible) part.pose?.(part.object, state, timing)
+      previousAngle = state.angle
+      previousTiming = timing
+      needsShadow = true
+    }
+    if (previous?.explosion !== options.explosion || previous?.mode !== mode) partMotion = true
+    if (partMotion) {
+      const blend = 1 - Math.exp(-elapsed * 9)
+      partMotion = false
+      for (const part of engine.parts) {
+        explode.copy(part.offset).multiplyScalar(mode === 'exploded' ? options.explosion : 0)
+        if (part.root.position.distanceToSquared(explode) > 1e-8) {
+          part.root.position.lerp(explode, blend)
+          partMotion = true
+        } else part.root.position.copy(explode)
+      }
+      needsShadow = true
+    }
+    if (previous == null || previous.mode !== mode || previous.cameraRevision !== options.cameraRevision
+      || (mode === 'isolated' && previous.selected !== options.selected)
+      || ((mode === 'combustion' || mode === 'injection') && previous.cylinder !== options.cylinder)) {
+      if (mode === 'isolated' && index.has(options.selected)) {
+        bounds.setFromObject(index.get(options.selected)!.root)
+        if (!bounds.isEmpty()) rig.focus(bounds, options.camera)
+      } else if (mode === 'injection') {
+        rig.frame(options.camera, .51, new T.Vector3((2 - options.cylinder) * .091, .217, .084))
+      } else if (mode === 'combustion') {
+        rig.frame(options.camera, .40, new T.Vector3(cylinderX(options.cylinder), deck - .014, .002))
+      } else {
+        const separated = mode === 'exploded'
+        rig.frame(options.camera, separated ? 1.77 : 1.16, new T.Vector3(0, separated ? .146 : .122, 0))
+      }
+    }
+    needsRender ||= needsShadow || previous !== options
+    previous = options
+    studio.platform.visible = mode !== 'exploded' && mode !== 'isolated' && mode !== 'injection'
+    rig.update(elapsed)
+    if (!needsRender) return
+    needsRender = false
+    renderer.shadowMap.needsUpdate = needsShadow
+    needsShadow = false
+    gases.update(state, timing, options, ratio)
+    fuel.update(state, timing, options, ratio)
+    camera.updateMatrixWorld()
+    if (hovered && outline.visible) outline.matrix.copy(hovered.matrixWorld)
+    for (const { part, element } of labels) {
+      element.hidden = !options.labels || !part.root.visible || (mode === 'assembly' && !part.exterior)
+      if (element.hidden) continue
+      bounds.setFromObject(part.root).getCenter(labelPoint).project(camera)
+      element.hidden = labelPoint.z > 1 || Math.abs(labelPoint.x) > .9 || Math.abs(labelPoint.y) > .92
+      element.style.transform = `translate(${(labelPoint.x + 1) * width / 2}px, ${(1 - labelPoint.y) * height / 2}px) translate(-50%, -50%)`
+    }
+    if (quality === 'high' && pipeline) pipeline.composer.render()
+    else renderer.render(scene, camera)
+  }
+  frameId = requestAnimationFrame(draw)
+  callbacks.status('ready')
+
+  return () => {
+    cancelAnimationFrame(frameId)
+    observer.disconnect()
+    controls.removeEventListener('change', cameraChanged)
+    controls.dispose()
+    canvas.removeEventListener('pointermove', pointerMove)
+    canvas.removeEventListener('pointerleave', clearHover)
+    canvas.removeEventListener('pointerdown', start)
+    canvas.removeEventListener('pointerup', finish)
+    canvas.removeEventListener('webglcontextlost', contextLost)
+    canvas.removeEventListener('webglcontextrestored', restored)
+    for (const label of labels) label.element.remove()
+    const geometries = new Set<T.BufferGeometry>([emptyOutline])
+    const materials = new Set<T.Material>([...originals.values(), ...variants.values()])
+    const textures = new Set<T.Texture>([engine.material.texture])
+    scene.traverse(object => {
+      if (object instanceof T.Mesh || object instanceof T.Points || object instanceof T.Line) {
+        geometries.add(object.geometry)
+        materials.add(object.material)
+        if (object instanceof T.InstancedMesh) object.dispose()
+      }
+    })
+    for (const edge of edgeCache.values()) geometries.add(edge)
+    for (const material of materials) {
+      for (const prop of Object.values(material)) if (prop instanceof T.Texture) textures.add(prop)
+      material.dispose()
+    }
+    for (const texture of textures) texture.dispose()
+    for (const geometry of geometries) geometry.dispose()
+    clearShapeCache()
+    pipeline?.dispose()
+    studio.dispose()
+    studio.key.shadow.dispose()
+    renderer.dispose()
+    canvas.remove()
+  }
+}

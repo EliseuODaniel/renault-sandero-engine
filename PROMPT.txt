@@ -1,0 +1,385 @@
+# Renault Sandero 2018 — Interactive 3D Engine Simulator
+
+Crie uma aplicação web interativa que reproduza em 3D o motor Renault 1.0 SCe B4D HS de um Sandero 2018 brasileiro, utilizando Three.js.
+
+O resultado deve combinar a qualidade visual de um configurador automotivo premium com a precisão mecânica de um visualizador profissional de engenharia. A experiência deve ser cinematográfica, fotorrealista, educativa e totalmente interativa.
+
+## 1. Stack tecnológica
+
+- Three.js para renderização 3D.
+- TypeScript.
+- Vite.
+- React para a interface.
+- WebGL 2.
+- GLSL para efeitos visuais personalizados, quando necessário.
+- Vitest para testes da simulação mecânica.
+- Playwright para testes de interface.
+
+Construa as geometrias proceduralmente, diretamente em Three.js. Não dependa de modelos 3D genéricos de motores, imagens estáticas ou vídeos para simular o funcionamento.
+
+## 2. Especificações reais do motor
+
+Reproduza especificamente o Renault B4D HS, também conhecido como BR10DE HighSpec Flex Fuel X52.
+
+- Veículo: Renault Sandero 2018.
+- Motor: 1.0 SCe Flex.
+- Arquitetura: três cilindros em linha.
+- Cilindrada: 999 cm³.
+- Diâmetro dos cilindros: 71 mm.
+- Curso dos pistões: 84,1 mm.
+- Taxa de compressão: 12:1.
+- Potência com etanol: 82 cv a 6.300 RPM.
+- Potência com gasolina: 79 cv a 6.300 RPM.
+- Torque com etanol: 10,5 kgfm a 3.500 RPM.
+- Torque com gasolina: 10,2 kgfm a 3.500 RPM.
+- Ordem de ignição: 1-2-3.
+- Ciclo: Otto de quatro tempos.
+- Aspiração natural.
+- Injeção eletrônica multiponto sequencial.
+- Doze válvulas, sendo seis de admissão e seis de escape.
+- Dois comandos de válvulas no cabeçote (DOHC).
+- Variação de fase nos comandos de admissão e escape.
+- Sincronização por corrente.
+- Bloco e cabeçote de alumínio.
+- Virabrequim forjado.
+- Arrefecimento líquido.
+
+Não confunda esse motor com o antigo Renault D4D de quatro cilindros nem com a variante B4D LS utilizada no Kwid.
+
+## 3. Modelagem tridimensional
+
+Modele individualmente os seguintes componentes, respeitando suas proporções, funções e posições:
+
+### Conjunto inferior
+
+- Bloco do motor.
+- Três cilindros.
+- Três pistões.
+- Anéis de compressão e de controle de óleo.
+- Pinos dos pistões.
+- Três bielas.
+- Virabrequim com contrapesos.
+- Mancais e bronzinas.
+- Cárter.
+- Volante do motor.
+- Bomba e filtro de óleo.
+
+### Cabeçote
+
+- Cabeçote de alumínio.
+- Tampa de válvulas.
+- Dois eixos de comando.
+- Doze ressaltos dos comandos.
+- Doze válvulas.
+- Molas e sedes das válvulas.
+- Três velas de ignição.
+- Três bobinas.
+- Câmaras de combustão.
+
+### Distribuição
+
+- Corrente de sincronização.
+- Engrenagem do virabrequim.
+- Engrenagens dos comandos.
+- Variadores de fase.
+- Guias e tensionador da corrente.
+- Tampa da distribuição.
+
+### Componentes externos
+
+- Coletor de admissão.
+- Coletor de escape.
+- Corpo de borboleta.
+- Flauta de combustível.
+- Três injetores.
+- Alternador.
+- Correia de acessórios.
+- Polias.
+- Bomba de água.
+- Mangueiras de arrefecimento.
+- Sensores.
+- Conectores elétricos.
+- Parafusos, juntas e suportes.
+
+Utilize referências fotográficas do motor verdadeiro para reproduzir sua aparência externa. Não acrescente componentes de motores turboalimentados.
+
+## 4. Simulação mecânica
+
+Todos os componentes móveis devem estar mecanicamente sincronizados.
+
+Implemente um modelo cinemático real do mecanismo biela-manivela.
+
+- Raio da manivela: 42,05 mm.
+- Comprimento das bielas parametrizável.
+- Deslocamento dos pistões calculado a partir da geometria do virabrequim.
+- Defasagem geométrica de 120° entre as manivelas.
+- Intervalo de ignição de 240° de rotação do virabrequim.
+- Ordem de ignição 1-2-3.
+- Ciclo completo de 720°.
+- Comandos de válvulas girando à metade da velocidade do virabrequim.
+
+Utilize a equação cinemática:
+
+y(θ) = r × cos(θ) + √(L² − r² × sin²(θ))
+
+Onde:
+
+- r é o raio da manivela.
+- L é o comprimento da biela.
+- θ é o ângulo do virabrequim.
+
+As bielas devem acompanhar continuamente os pontos de conexão entre os pistões e o virabrequim, sem desconexões ou deformações artificiais.
+
+As válvulas devem abrir de acordo com a fase de cada cilindro e o perfil dos ressaltos dos comandos.
+
+Implemente parâmetros configuráveis para avanço de ignição, abertura de válvulas e variação de fase.
+
+Quando não houver documentação técnica suficiente, utilize aproximações explicitamente identificadas como educacionais.
+
+## 5. Ciclo de combustão
+
+Represente visualmente os quatro tempos de cada cilindro, individualmente:
+
+1. **Admissão:** entrada da mistura ar-combustível, representada por partículas azuis.
+2. **Compressão:** redução do volume da mistura com as válvulas fechadas.
+3. **Combustão e expansão:** centelha da vela, expansão dos gases e deslocamento do pistão, utilizando efeitos luminosos em amarelo e laranja.
+4. **Escape:** expulsão dos gases queimados, representados por partículas acinzentadas.
+
+A injeção de combustível deve ocorrer no duto de admissão, e não diretamente na câmara de combustão.
+
+Utilize shaders, partículas e iluminação dinâmica para visualizar o processo.
+
+As combustões devem ocorrer na sequência correta, com sincronismo entre pistões, válvulas e virabrequim.
+
+## 6. Modos de visualização
+
+Implemente seis modos selecionáveis:
+
+**Assembly — Motor completo**
+
+Motor totalmente montado, com acabamento fotorrealista e funcionamento interno oculto.
+
+**Cutaway — Corte técnico**
+
+Remova visualmente parte do bloco e do cabeçote para revelar as câmaras, pistões, bielas e válvulas em funcionamento. Utilize planos de corte e superfícies de seção.
+
+**X-Ray — Transparência**
+
+Torne as estruturas externas semitransparentes, mantendo os componentes internos visíveis.
+
+**Exploded View — Vista explodida**
+
+Separe os componentes nos respectivos eixos de montagem utilizando animações suaves.
+
+Ofereça um controle deslizante de 0% a 100% para controlar a desmontagem e remontagem.
+
+**Combustion — Combustão**
+
+Destaque individualmente os cilindros, mostrando o fluxo de gases e as quatro etapas do ciclo.
+
+**Isolated Components — Componentes isolados**
+
+Permita selecionar qualquer componente, ocultar os demais, aproximar a câmera e visualizar sua descrição técnica.
+
+## 7. Realismo visual
+
+A qualidade gráfica deve se aproximar de renderizações automotivas profissionais.
+
+Utilize materiais PBR com MeshStandardMaterial ou MeshPhysicalMaterial.
+
+Reproduza:
+
+- Alumínio fundido com textura superficial irregular.
+- Alumínio usinado.
+- Aço polido.
+- Aço forjado.
+- Plástico automotivo preto.
+- Borracha fosca.
+- Superfícies metálicas escovadas.
+- Cerâmica das velas.
+- Pequenas marcas de fabricação.
+
+Adicione detalhes geométricos como nervuras estruturais, rebaixos, roscas, fixações, inscrições em relevo e bordas suavizadas.
+
+Evite que o resultado pareça um conjunto de primitivas geométricas, um brinquedo ou um motor genérico estilizado.
+
+Implemente:
+
+- Iluminação de estúdio.
+- Reflexos ambientais HDRI ou ambiente procedural equivalente.
+- Sombras suaves de contato.
+- Ambient occlusion.
+- Tone mapping ACES.
+- Antialiasing.
+- Bloom sutil, principalmente na combustão.
+- Iluminação de contorno.
+- Fundo grafite escuro.
+- Base de exposição minimalista.
+
+O motor deve ser o elemento dominante na tela.
+
+## 8. Interface do usuário
+
+Crie uma interface sofisticada, minimalista e industrial, inspirada em softwares de engenharia e configuradores automotivos de luxo.
+
+Utilize uma paleta com preto, grafite, cinza metálico, branco e detalhes em amarelo Renault.
+
+A interface deve conter:
+
+- Identificação do motor: RENAULT 1.0 SCe.
+- Identificação do veículo: SANDERO 2018.
+- Seletor dos modos de visualização.
+- Conta-giros digital.
+- Controle deslizante de RPM, de 0 a 6.500.
+- Botão de ligar e desligar.
+- Botão de pausa.
+- Seletor de velocidade da animação: 0,01x, 0,1x, 0,25x, 0,5x e 1x.
+- Controle de rotação manual do virabrequim, de 0° a 720°.
+- Controle de transparência.
+- Controle de desmontagem.
+- Seletor de cilindro.
+- Reset de câmera.
+- Tela cheia.
+
+Permita congelar o motor em qualquer posição do ciclo.
+
+A câmera deve oferecer rotação orbital em 360°, zoom e deslocamento, com transições suaves entre posições predefinidas.
+
+## 9. Telemetria
+
+Adicione um painel de informações atualizado em tempo real, exibindo:
+
+- RPM.
+- Ângulo do virabrequim.
+- Posição de cada pistão.
+- Fase atual de cada cilindro.
+- Abertura das válvulas.
+- Avanço de ignição configurado.
+- Frequência de combustão.
+- Velocidade média dos pistões.
+- Potência e torque estimados.
+- Gráfico do ciclo de cada cilindro.
+
+Acrescente gráficos interativos de potência, torque e pressão teórica na câmara de combustão.
+
+Identifique claramente os valores calculados, estimados e provenientes da ficha técnica original. Não apresente curvas interpoladas como medições reais de dinamômetro.
+
+## 10. Interação com componentes
+
+Ao passar o cursor sobre uma peça, destaque suas bordas discretamente.
+
+Ao clicar, exiba:
+
+- Nome da peça em português.
+- Nome técnico em inglês.
+- Função mecânica.
+- Material, quando conhecido.
+- Relação com os outros componentes.
+- Animação explicativa, quando aplicável.
+
+Implemente rótulos 3D ativáveis e uma ferramenta de pesquisa de componentes.
+
+## 11. Áudio
+
+Implemente opcionalmente áudio sintetizado utilizando Web Audio API.
+
+O som deve reproduzir o padrão de combustão de um motor de três cilindros, variando conforme a rotação.
+
+Sincronize os pulsos sonoros com os eventos de ignição.
+
+Inclua controle de volume e opção de silenciar. Identifique o áudio como sintético, e não como gravação do motor real.
+
+## 12. Arquitetura do projeto
+
+Organize o código em módulos independentes:
+
+    src/
+      engine/
+        geometry/
+        components/
+        materials/
+        kinematics/
+        combustion/
+        timing/
+        telemetry/
+        specifications/
+      scene/
+        lighting/
+        camera/
+        rendering/
+        effects/
+      ui/
+        controls/
+        dashboard/
+        panels/
+      audio/
+      tests/
+
+Separe completamente a lógica de simulação mecânica da renderização.
+
+Centralize as especificações físicas e dimensões em arquivos de configuração.
+
+Utilize unidades SI e documente as conversões entre milímetros e metros.
+
+## 13. Performance
+
+- Meta de 60 FPS em desktops modernos.
+- Resolução adaptativa.
+- InstancedMesh para componentes repetidos.
+- Reutilização de geometrias e materiais.
+- Níveis de qualidade gráfica configuráveis.
+- Controle de densidade das partículas.
+- Gerenciamento adequado dos recursos da GPU.
+- Animação independente da taxa de quadros.
+- Tratamento de perda do contexto WebGL.
+
+Otimize especialmente para execução em navegadores Chromium com GPUs dedicadas.
+
+## 14. Validação técnica
+
+Crie testes automatizados que verifiquem:
+
+- Curso de exatamente 84,1 mm dos pistões.
+- Defasagem geométrica de 120°.
+- Sequência de ignição 1-2-3.
+- Intervalo de 240° entre combustões.
+- Ciclo de 720°.
+- Relação de rotação de 2:1 entre virabrequim e comandos.
+- Continuidade geométrica das bielas.
+- Abertura coerente das válvulas.
+- Ausência de descontinuidades na animação.
+- Funcionamento de todos os modos de visualização.
+
+## 15. Referências técnicas
+
+Consulte estas fontes antes de implementar:
+
+Catálogo do Renault Sandero 2018:
+https://autocatalogarchive.com/wp-content/uploads/2019/04/Renault-Sandero-2018-BR.pdf
+
+Manual oficial Renault:
+https://cdn.group.renault.com/ren/br/renault-new-cars/editorial/manuais/manuais-sandero/2018/NU1192-8-B52-PTB.pdf
+
+Documentação técnica e fotografias do motor B4D HS:
+https://omecanico.com.br/manutencao-do-motor-b4d-ls-1-0-3-renault-kwid-parte2/
+
+Pesquise referências complementares de desmontagem, catálogos de peças e fotografias do motor.
+
+Documente quais dimensões são verificadas e quais são aproximações.
+
+## 16. Critérios de entrega
+
+Não entregue somente um plano, protótipo estático ou demonstração simplificada.
+
+Implemente a aplicação completa e funcional.
+
+Instale as dependências, execute os testes, abra a aplicação no navegador, inspecione visualmente o resultado por screenshots e corrija problemas de geometria, iluminação, sincronização e interface.
+
+Crie um README com instruções de execução, arquitetura, referências e limitações.
+
+O projeto deve iniciar localmente com:
+
+    npm install
+    npm run dev
+
+O resultado final deve parecer uma exposição digital profissional de engenharia automotiva, permitindo ao usuário compreender visualmente como o motor Renault 1.0 SCe funciona, desde a entrada de ar até a saída dos gases de escape.
