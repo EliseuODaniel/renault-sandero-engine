@@ -1,4 +1,5 @@
 import type { CylinderId } from '../engine/specifications/b4d'
+import type { VehicleView } from '../engine/components/vehicle-systems'
 export const modes = [
   { id: 'assembly', label: 'Montado', detail: 'Vista externa' },
   { id: 'cutaway', label: 'Corte técnico', detail: 'Seção longitudinal' },
@@ -9,7 +10,8 @@ export const modes = [
   { id: 'isolated', label: 'Isolar peça', detail: 'Inspeção individual' },
 ] as const
 export type Mode = typeof modes[number]['id']
-export type CameraView = 'studio' | 'front' | 'timing' | 'exhaust' | 'fuel' | 'chamber'
+export type CameraView = 'studio' | 'front' | 'top' | 'timing' | 'exhaust' | 'fuel' | 'chamber' | 'vehicle'
+export type Navigation = 'orbit' | 'pan' | 'walk'
 export type SceneOptions = {
   mode: Mode
   opacity: number
@@ -21,4 +23,6 @@ export type SceneOptions = {
   particles: number
   camera: CameraView
   cameraRevision: number
+  vehicleView: VehicleView
+  vehicleScope: boolean
 }

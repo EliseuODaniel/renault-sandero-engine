@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { cylinderIds, cylinderX, deck, degrees, dimensions as d, pistonDimensions as p, rodDimensions as r, specification } from '../specifications/b4d'
+import { cylinderIds, cylinderX, deck, degrees, dimensions as d, flywheelMount, pistonDimensions as p, rodDimensions as r, specification } from '../specifications/b4d'
 import type { EngineState } from '../kinematics/mechanism'
 import { firingAngle } from '../timing/cycle'
 import { add, bolt, box, cylinder, extrude, hole, housing, revolve, roundRect, sleeve, teeth, tube, UP } from '../geometry/shapes'
@@ -177,14 +177,14 @@ export function buildLower(a: Assembly) {
   }
 
   const flywheel = a.add('flywheel', { offset: [-.101, 0, 0], pose: (part, state) => {
-    part.position.x = -.179
+    part.position.x = flywheelMount.x
     part.rotation.x = degrees(state.angle)
   } })
-  cylinder(flywheel, .083, .017, m.iron, 0, 0, 0, 'x')
-  sleeve(flywheel, .087, .072, .015, m.milled, -.006, 0, 0, 'x')
+  cylinder(flywheel, .104, flywheelMount.bodyWidth, m.iron, 0, 0, 0, 'x')
+  sleeve(flywheel, flywheelMount.ringRadius, .100, .015, m.milled, -.006, 0, 0, 'x')
   sleeve(flywheel, .067, .051, .005, m.forged, .01, 0, 0, 'x')
   cylinder(flywheel, .037, .027, m.cast, .004, 0, 0, 'x')
-  teeth(flywheel, .087, 96, .017, m.forged)
+  teeth(flywheel, flywheelMount.ringRadius, 96, .017, m.forged)
   for (let i = 0; i < 8; i++) {
     const theta = i * Math.PI / 4
     bolt(flywheel, m.milled, .019, .028 * Math.cos(theta), .028 * Math.sin(theta), 'x')

@@ -172,23 +172,44 @@ test('acelera com o pedal, retorna à marcha lenta e silencia a saída de áudio
     AudioContext.prototype.createDynamicsCompressor = function () {
       const compressor = original.call(this)
       const meter = this.createAnalyser()
-      meter.fftSize = 4096
+      meter.fftSize = 16384
+      meter.smoothingTimeConstant = 0
       compressor.connect(meter)
       const samples = new Float32Array(meter.fftSize)
-      Object.assign(window, { meterRms: () => {
-        meter.getFloatTimeDomainData(samples)
-        return Math.sqrt(samples.reduce((energy, value) => energy + value * value, 0) / samples.length)
-      } })
+      const spectrum = new Float32Array(meter.frequencyBinCount)
+      Object.assign(window, {
+        meterRms: () => {
+          meter.getFloatTimeDomainData(samples)
+          return Math.sqrt(samples.reduce((energy, value) => energy + value * value, 0) / samples.length)
+        },
+        meterHarmonic: (expectedHz: number) => {
+          meter.getFloatFrequencyData(spectrum)
+          const binHz = this.sampleRate / meter.fftSize
+          const center = Math.round(expectedHz / binHz)
+          let peak = center - 3
+          for (let index = peak + 1; index <= center + 3; index++) {
+            if (spectrum[index] > spectrum[peak]) peak = index
+          }
+          return spectrum[peak] > -55 ? binHz * peak : 0
+        },
+      })
       return compressor
     }
   })
   await page.reload()
   await expect(page.getByTestId('stage')).toHaveAttribute('data-state', 'ready')
+  await page.getByLabel('Velocidade da animação').selectOption('1')
   await page.getByRole('button', { name: 'Ligar motor' }).click()
   const gauge = page.getByTestId('effective-rpm')
   const rpm = async () => Number((await gauge.innerText()).replace(/[^0-9]/g, ''))
   const rms = () => page.evaluate(() => (window as Window & { meterRms?: () => number }).meterRms?.() ?? 0)
+  const harmonicError = (expectedHz: number) => page.evaluate(hz => {
+    const meter = (window as Window & { meterHarmonic: (hz: number) => number }).meterHarmonic
+    return Math.abs(meter(hz) - hz)
+  }, expectedHz)
   await expect.poll(rms).toBeGreaterThan(.004)
+  // The second firing harmonic is audible on speakers that roll off near 24 Hz.
+  await expect.poll(() => harmonicError(47.5)).toBeLessThan(3)
   const throttle = page.getByRole('button', { name: 'Acelerar', exact: true })
   await throttle.scrollIntoViewIfNeeded()
   const box = (await throttle.boundingBox())!
@@ -201,15 +222,49 @@ test('acelera com o pedal, retorna à marcha lenta e silencia a saída de áudio
   await expect.poll(rpm).toBeLessThan(1400)
 
   await page.getByRole('slider', { name: 'RPM alvo' }).press('End')
-  await expect.poll(rpm).toBeGreaterThan(4500)
+  await expect.poll(rpm).toBeGreaterThan(6470)
+  await expect.poll(() => harmonicError(325)).toBeLessThan(3)
   await page.getByRole('button', { name: 'Desacelerar', exact: true }).click()
-  await expect.poll(rpm).toBeLessThan(1400)
+  await expect.poll(rpm).toBeLessThan(985)
+  await expect.poll(() => harmonicError(47.5)).toBeLessThan(3)
   await page.getByRole('button', { name: 'Silenciar áudio sintético' }).click()
   await expect.poll(rms).toBeLessThan(.001)
   await page.getByRole('button', { name: 'Ativar áudio sintético' }).click()
   await expect.poll(rms).toBeGreaterThan(.004)
   await page.getByRole('button', { name: 'Pausar simulação' }).click()
   await expect.poll(rms).toBeLessThan(.001)
+})
+
+test('em câmera lenta só dispara o som quando o cilindro chega à abertura do escape', async ({ page }) => {
+  await page.addInitScript(() => {
+    const angles: number[] = []
+    Object.assign(window, { heardExhaustAngles: angles })
+    const original = AudioBufferSourceNode.prototype.start
+    AudioBufferSourceNode.prototype.start = function (...args) {
+      if (!this.loop) {
+        const dial = document.querySelector<HTMLInputElement>('input[aria-label="Ângulo manual"]')
+        angles.push(dial?.valueAsNumber ?? -1)
+      }
+      return original.apply(this, args)
+    }
+  })
+  await page.reload()
+  const angles = () => page.evaluate(() => (window as Window & { heardExhaustAngles: number[] }).heardExhaustAngles)
+  await page.getByLabel('Velocidade da animação').selectOption('0.01')
+  await page.getByRole('button', { name: 'Ligar motor' }).click()
+  const dial = page.getByRole('slider', { name: 'Ângulo manual' })
+  await expect.poll(async () => Number(await dial.inputValue())).toBeGreaterThan(90)
+  expect(await angles()).toEqual([])
+  await expect.poll(async () => (await angles()).length).toBe(1)
+  await expect.poll(async () => (await angles()).length).toBe(2)
+  await expect.poll(async () => (await angles()).length).toBe(3)
+  await page.getByRole('button', { name: 'Pausar simulação' }).click()
+  await dial.press('End')
+  const heard = await angles()
+  expect(heard).toHaveLength(3)
+  expect(Math.abs(heard[0] - 138)).toBeLessThan(7)
+  expect(Math.abs(heard[1] - 378)).toBeLessThan(7)
+  expect(Math.abs(heard[2] - 618)).toBeLessThan(7)
 })
 
 test('mostra o pulso de combustível no injetor do cilindro selecionado', async ({ page }, testInfo) => {
@@ -246,4 +301,86 @@ test('congela separadamente a centelha próxima ao PMS e a chama na expansão', 
   await angle.press('Home')
   await angle.press('PageUp')
   await expect(stage.getByText('Cilindro 1 · Expansão', { exact: true })).toBeVisible()
+})
+
+test('explora os sistemas do Sandero, inspeciona a bomba e retorna ao motor', async ({ page }, testInfo) => {
+  const errors: Error[] = []
+  page.on('pageerror', error => errors.push(error))
+  const stage = page.getByTestId('stage')
+  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-scope', 'vehicle')
+  await expect(stage).toHaveAttribute('data-mode', 'assembly')
+  const system = page.getByRole('combobox', { name: 'Sistema do veículo' })
+  const canvas = page.getByLabel('Modelo tridimensional do motor Renault')
+  const initialView = await canvas.screenshot()
+  await stage.getByRole('button', { name: 'Avançar câmera' }).click()
+  expect(await canvas.screenshot()).not.toEqual(initialView)
+  await canvas.press('s')
+  await canvas.press('w')
+  for (const [id, name] of [['cutaway', 'Corte técnico'], ['xray', 'Raio X'], ['exploded', 'Vista explodida']]) {
+    await page.getByRole('button', { name, exact: true }).click()
+    await expect(stage).toHaveAttribute('data-mode', id)
+    await expect(stage).toHaveAttribute('data-scope', 'vehicle')
+    await expect(system).toHaveValue('overview')
+    await stage.screenshot({ path: testInfo.outputPath(`vehicle-${id}.png`) })
+  }
+  await page.getByRole('button', { name: 'Montado', exact: true }).click()
+  for (const [view, part] of [
+    ['cooling', 'Radiador'], ['intake', 'Elemento filtrante de ar'], ['fuel', 'Módulo da bomba de combustível'],
+    ['electrical', 'Motor de partida'], ['drivetrain', 'Embreagem'], ['exhaust', 'Silencioso traseiro'],
+  ]) {
+    await system.selectOption(view)
+    await page.getByRole('button', { name: part, exact: true }).click()
+    await expect(page.getByRole('heading', { name: part, exact: true })).toBeVisible()
+    if (['cooling', 'fuel', 'drivetrain'].includes(view)) {
+      // Capture after the camera transition has framed the selected system.
+      await page.evaluate(() => new Promise<void>(resolve => {
+        const start = performance.now()
+        const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+        requestAnimationFrame(next)
+      }))
+      await stage.screenshot({ path: testInfo.outputPath(`${view}.png`) })
+    }
+  }
+  await system.selectOption('fuel')
+  await page.getByRole('button', { name: 'Módulo da bomba de combustível', exact: true }).click()
+  await page.getByRole('button', { name: 'Isolar', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-mode', 'isolated')
+  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: 'Corte técnico', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-mode', 'cutaway')
+  await expect(stage).toHaveAttribute('data-scope', 'engine')
+  expect(errors).toEqual([])
+})
+
+test('alterna órbita, deslocamento e exploração com a câmera em movimento', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  const canvas = page.getByLabel('Modelo tridimensional do motor Renault')
+  const navigation = page.getByRole('group', { name: 'Navegação da câmera' })
+  await expect(navigation.getByRole('button', { name: 'Girar' })).toHaveAttribute('aria-pressed', 'true')
+  await navigation.getByRole('button', { name: 'Mover vista' }).click()
+  await expect(canvas).toHaveAttribute('data-navigation', 'pan')
+  await page.getByRole('combobox', { name: 'Posição da câmera' }).selectOption('top')
+  await navigation.getByRole('button', { name: 'Explorar' }).click()
+  const previous = await canvas.screenshot()
+  await page.getByRole('button', { name: 'Mover câmera à direita' }).click()
+  await canvas.press('q')
+  await canvas.press('d')
+  expect(await canvas.screenshot()).not.toEqual(previous)
+  await expect(canvas).toHaveAttribute('data-navigation', 'walk')
+  const area = (await canvas.boundingBox())!
+  await page.mouse.move(area.x + area.width * .57, area.y + area.height * .4)
+  await page.mouse.down()
+  await page.mouse.move(area.x + area.width * .67, area.y + area.height * .48, { steps: 4 })
+  await page.mouse.up()
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('cooling')
+  await navigation.getByRole('button', { name: 'Focar peça' }).click()
+  await expect(canvas).toHaveAttribute('data-navigation', 'orbit')
+  await page.getByRole('button', { name: 'Ver tudo' }).click()
+  await expect(page.getByRole('combobox', { name: 'Posição da câmera' })).toHaveValue('vehicle')
+  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('overview')
+  await navigation.getByRole('button', { name: 'Explorar' }).click()
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expect(page.getByRole('button', { name: 'Mover câmera à esquerda' })).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })

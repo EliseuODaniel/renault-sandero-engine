@@ -14,7 +14,7 @@ it('substitui a mistura pela chama e depois por gases neutros em cada cilindro',
   const positions = cloud.geometry.getAttribute('position')
   const colors = cloud.geometry.getAttribute('aColor')
   const options: SceneOptions = { mode: 'combustion', cylinder: 1, opacity: .26, explosion: 0,
-    selected: '', labels: false, quality: 'auto', particles: 1, camera: 'front', cameraRevision: 0 }
+    selected: '', labels: false, quality: 'auto', particles: 1, camera: 'front', cameraRevision: 0, vehicleView: 'overview', vehicleScope: false }
   for (const id of cylinderIds) {
     for (const age of [-1, 1, burnDuration / 2, burnDuration]) {
       const state = engineState(firingAngle(id) - defaultTiming.advance + age, defaultTiming)

@@ -1,20 +1,22 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { CameraView } from '../view'
+import type { CameraView, Navigation } from '../view'
 
 const aspectScale = (aspect: number) => Math.max(1, 1.04 / aspect)
 
 const cameraVectors = {
   studio: new T.Vector3(.36, .266, .72),
   front: new T.Vector3(0, .075, .80),
+  top: new T.Vector3(0, .85, .0001),
   timing: new T.Vector3(.78, .16, .23),
   exhaust: new T.Vector3(-.29, .245, -.77),
   fuel: new T.Vector3(.58, .48, .43),
   chamber: new T.Vector3(0, -.035, .80),
+  vehicle: new T.Vector3(.94, .91, .47),
 }
 
 export function makeCamera(canvas: HTMLCanvasElement) {
-  const camera = new T.PerspectiveCamera(34, 1, .008, 5)
+  const camera = new T.PerspectiveCamera(34, 1, .008, 24)
   const controls = new OrbitControls(camera, canvas)
   controls.listenToKeyEvents(canvas)
   controls.enableDamping = true
@@ -23,6 +25,7 @@ export function makeCamera(canvas: HTMLCanvasElement) {
   controls.maxDistance = 2.8
   controls.maxPolarAngle = Math.PI * .92
   controls.zoomSpeed = .9
+  controls.zoomToCursor = true
   controls.target.set(0, .102, 0)
   camera.position.copy(controls.target).add(cameraVectors.studio)
   controls.update()
@@ -32,9 +35,43 @@ export function makeCamera(canvas: HTMLCanvasElement) {
   let transitioning = false
   const cancel = () => { transitioning = false }
   controls.addEventListener('start', cancel)
+  const direction = new T.Vector3()
+  const lateral = new T.Vector3()
+  const displacement = new T.Vector3()
+  const attitude = new T.Euler(0, 0, 0, 'YXZ')
 
   return {
     camera, controls,
+    navigate(mode: Navigation) {
+      controls.enabled = mode !== 'walk'
+      controls.mouseButtons.LEFT = mode === 'pan' ? T.MOUSE.PAN : T.MOUSE.ROTATE
+      controls.touches.ONE = mode === 'pan' ? T.TOUCH.PAN : T.TOUCH.ROTATE
+    },
+    look(x: number, y: number) {
+      cancel()
+      attitude.setFromQuaternion(camera.quaternion)
+      attitude.y -= x * .004
+      attitude.x = T.MathUtils.clamp(attitude.x - y * .004, -1.52, 1.52)
+      attitude.z = 0
+      const distance = controls.getDistance()
+      camera.quaternion.setFromEuler(attitude)
+      camera.getWorldDirection(direction)
+      controls.target.copy(camera.position).addScaledVector(direction, distance)
+      controls.update()
+    },
+    travel(forward: number, sideways = 0, vertical = 0, fraction = 1) {
+      cancel()
+      camera.getWorldDirection(direction)
+      direction.y = 0
+      direction.normalize()
+      lateral.crossVectors(direction, camera.up)
+      displacement.copy(direction).multiplyScalar(forward).addScaledVector(lateral, sideways)
+      displacement.y = vertical
+      displacement.clampLength(0, 1).multiplyScalar(T.MathUtils.clamp(controls.getDistance() * .07, .008, .25) * fraction)
+      camera.position.add(displacement)
+      controls.target.add(displacement)
+      controls.update()
+    },
     frame(view: CameraView, scale = 1, center = new T.Vector3(0, .102, 0)) {
       aim.copy(center)
       destination.copy(aim).addScaledVector(cameraVectors[view], scale * aspectScale(camera.aspect))
@@ -47,10 +84,10 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       camera.aspect = aspect
       camera.updateProjectionMatrix()
     },
-    focus(box: T.Box3, view: CameraView) {
+    focus(box: T.Box3, view: CameraView, distanceFactor = 3.7) {
       const sphere = box.getBoundingSphere(new T.Sphere())
       if (sphere.radius < 0) return
-      const distance = Math.max(.14, sphere.radius * 3.7)
+      const distance = Math.max(.14, sphere.radius * distanceFactor)
       this.frame(view, distance / cameraVectors[view].length(), sphere.center)
     },
     update(dt: number) {

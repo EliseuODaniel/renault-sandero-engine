@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
-import { exhaustPulse, exhaustPulseDuration, pulseSpacing } from '../audio/impulse'
+import { cadence, exhaustPulse, pulsePlaybackRate } from '../audio/impulse'
 import { acousticLoad, advanceRevs, revTarget } from '../engine/kinematics/revs'
-import { specification as spec } from '../engine/specifications/b4d'
+import { cylinderIds, specification as spec } from '../engine/specifications/b4d'
+import { defaultTiming, exhaustEvents } from '../engine/timing/cycle'
 
 describe('aceleração livre', () => {
   it('usa marcha lenta no mínimo e sobe progressivamente com o pedal pressionado', () => {
@@ -30,21 +31,34 @@ describe('aceleração livre', () => {
 
 describe('síntese acústica', () => {
   it('mantém três pulsos a cada 720° e eleva a cadência com o giro', () => {
-    expect(1 / pulseSpacing(950)).toBeCloseTo(23.75, 10)
-    expect(1 / pulseSpacing(4000)).toBeCloseTo(100, 10)
-    expect(1 / pulseSpacing(spec.rpmLimit)).toBeCloseTo(162.5, 10)
+    const pulse = exhaustPulse(1)
+    for (const [rpm, frequency] of [[950, 23.75], [4000, 100], [6500, 162.5]]) {
+      expect(cadence(rpm)).toBe(frequency)
+      for (const sampleRate of [44100, 48000]) {
+        const seconds = pulse.length / sampleRate
+        expect(pulsePlaybackRate(rpm, seconds) / seconds).toBeCloseTo(frequency, 10)
+      }
+    }
   })
 
-  it('gera pulsos amortecidos com transientes distintos para cada cilindro', () => {
-    const rate = 48000
-    const [a, b, c] = [0, 1, 2].map(id => exhaustPulse(rate, id))
-    expect(a).toHaveLength(Math.ceil(rate * exhaustPulseDuration))
-    expect(a[0]).toBe(0)
-    expect(a.every(Number.isFinite)).toBe(true)
-    expect(Math.max(...a)).toBeGreaterThan(.4)
-    expect(Math.min(...a)).toBeLessThan(-.3)
-    expect(Math.abs(a.at(-1)!)).toBeLessThan(.002)
-    expect(a).not.toEqual(b)
-    expect(b).not.toEqual(c)
+  it('gera um transiente de escape distinto para cada cilindro', () => {
+    const peaks = cylinderIds.map(id => {
+      const pulse = exhaustPulse(id)
+      expect(pulse[0]).toBe(0)
+      expect(Math.abs(pulse.at(-1)!)).toBeLessThan(.001)
+      expect(Math.max(...pulse)).toBeGreaterThan(.25)
+      return Math.max(...pulse)
+    })
+    expect(new Set(peaks).size).toBe(3)
+  })
+
+  it('emite uma vez por abertura de escape, sem duplicar limites entre quadros', () => {
+    expect(exhaustEvents(0, 720, defaultTiming)).toEqual([
+      { angle: 138, id: 1 }, { angle: 378, id: 2 }, { angle: 618, id: 3 },
+    ])
+    expect(exhaustEvents(137, 138, defaultTiming)).toEqual([{ angle: 138, id: 1 }])
+    expect(exhaustEvents(138, 139, defaultTiming)).toEqual([])
+    expect(exhaustEvents(618, 858, defaultTiming)).toEqual([{ angle: 858, id: 1 }])
+    expect(exhaustEvents(100, 138, { ...defaultTiming, exhaustPhase: 15 })).toEqual([{ angle: 123, id: 1 }])
   })
 })

@@ -20,7 +20,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-Os testes de interface podem usar o Chrome instalado com `PLAYWRIGHT_CHANNEL=chrome` no ambiente. Eles capturam os sete modos, a vista móvel e a curva de pressão em `test-results/`.
+Os testes de interface podem usar o Chrome instalado com `PLAYWRIGHT_CHANNEL=chrome` no ambiente. Eles capturam os sete modos, vistas dos sistemas, a vista móvel e a curva de pressão em `test-results/`.
 
 ## Explorar o motor
 
@@ -28,17 +28,20 @@ Os testes de interface podem usar o Chrome instalado com `PLAYWRIGHT_CHANNEL=chr
 - Em **Combustão**, selecione um cilindro na telemetria. Use **Ver centelha** para congelar o disparo da vela e **Ver chama** para congelar a propagação da chama. A queima substitui visualmente as partículas da mistura, e os gases queimados aparecem em tom neutro na expansão e no escape. A janela angular e as cores da chama são didáticas. [MIT, ignição e propagação da chama](https://ocw.mit.edu/courses/2-61-internal-combustion-engines-spring-2017/35c1c5bbf304c0f41e1de0cec0b0ee85_MIT2_61S17_lec10.pdf)
 - Em **Injeção**, selecione um cilindro e use **Congelar jato** para ver o combustível sair da ponta do injetor para o duto, antes das válvulas de admissão. O dourado indica o jato no duto. Use **Ver mistura entrar** para ver o fluxo azul passar pelas válvulas depois que o injetor fecha. A duração, o ângulo e a dispersão são ilustrativos. [Catálogo Renault 2018](https://autocatalogarchive.com/wp-content/uploads/2019/04/Renault-Sandero-2018-BR.pdf) · [Referência física do injetor Gauss GI9188](https://www.gauss.com.br/uploads/2024/10/23/mLV4UL1nkR4PeCIXECtksJoTwrLZZvkXxxR1UjN5.pdf)
 - Em **Peças**, pesquise em português ou inglês. Selecione um resultado, isole a peça ou execute a demonstração quando disponível.
+- Ative **Sistemas** para acrescentar o cofre e o assoalho à cena. Escolha **Visão geral** ou foque em um circuito. Aplique os mesmos modos de inspeção ao escopo ativo. O corte das peças externas é esquemático. Selecione o filtro de ar, a bomba de combustível ou a embreagem em **Peças** para revelar o componente na carcaça. Use **Isolar** para inspecioná-lo sozinho.
+- Use **Girar** para orbitar, **Mover vista** para deslocar o enquadramento e **Explorar** para olhar livremente ao arrastar. Com foco no visualizador, mantenha **W/A/S/D** pressionado para se mover e use **Q/E** para baixar ou subir a câmera. Os botões direcionais também funcionam por toque.
+- A roda aproxima o ponto sob o cursor em **Girar** e **Mover vista**. No toque, use a pinça para aproximar e dois dedos para deslocar. Use **Focar peça**, duplo clique na cena ou **F** para enquadrar uma peça. **Superior** mostra o conjunto por cima e **Ver tudo** recupera a visão geral em um clique. [SketchUp, navegação no modelo](https://help.sketchup.com/en/sketchup/viewing-model) · [Navisworks, caminhada](https://help.autodesk.com/cloudhelp/2026/ENU/Navisworks/files/GUID-6B7C1C58-FF0F-46AC-A510-87A0B9CDE8DF.htm)
 - Em **Ajustes**, altere fase, duração, levantamento, biela, combustível e qualidade gráfica. A taxa geométrica exibida muda com o comprimento da biela, mantendo fixos bloco, pistão e cabeçote. A qualidade alta ativa oclusão ambiente (GTAO) e bloom. A qualidade adaptativa ajusta a resolução conforme o tempo de quadro.
 - **Gráficos da simulação** acompanha o ângulo ou a rotação atual. Use o cursor ou as setas do teclado para consultar outros valores.
 - Ao ligar, o motor parte de 950 rpm. Segure **Acelerar** para subir o giro e solte para voltar ao **RPM alvo**. **Desacelerar** reduz progressivamente até a marcha lenta. O campo **RPM alvo** permite sustentar outra rotação e o conta-giros acompanha a rotação efetiva.
-- O som sintético é ativado ao ligar o motor. Volume e silêncio ficam disponíveis nos controles. A cadência sonora segue a rotação efetiva em tempo real, inclusive em câmera lenta.
+- O som é ativado ao ligar o motor. Cada abertura de escape produz um pulso por cilindro, com três pulsos por ciclo de 720°. Em **100%**, a cadência é de 23,75 Hz a 950 rpm e 162,5 Hz a 6.500 rpm. As velocidades menores espaçam os pulsos junto com a animação e preservam o transiente de cada um. Volume e silêncio ficam disponíveis nos controles.
 
 ## Arquitetura e unidades
 
 - `src/engine/specifications/` concentra as dimensões. A função `mm()` converte milímetros em metros. No mundo 3D, X acompanha as árvores, Y segue o curso do pistão e Z aponta para o lado de admissão. As unidades internas de distância e volume são metros e metros cúbicos.
 - `src/engine/kinematics/`, `timing/`, `combustion/` e `telemetry/` contêm funções avaliáveis sem DOM ou WebGL. O ângulo é medido em graus no ciclo e convertido para radianos na trigonometria.
 - `src/engine/components/`, `geometry/` e `materials/` constroem e posicionam as peças. As bielas são orientadas pelo vetor entre o centro do moente e o pino do pistão. As engrenagens e os comandos usam relação 2:1, e o ajuste de fase atua no eixo e no perfil de abertura correspondente.
-- `src/scene/` contém câmera, iluminação, renderização, corte, seleção e efeitos de gases. `src/ui/` reúne os controles e a telemetria em React. `src/audio/` sintetiza a cadência 1–2–3 com pulsos de pressão, ressonâncias de escape e ruído de admissão que mudam com a rotação e a carga estimada. A resposta de aceleração livre é didática. O som é gerado pelo código, sem gravações.
+- `src/scene/` contém câmera, iluminação, renderização, corte, seleção e efeitos de gases. `src/ui/` reúne os controles e a telemetria em React. `src/audio/` agenda os pulsos a partir do intervalo angular percorrido pela cena. Filtros representam ressonâncias do escape. O ruído de admissão acompanha a carga em reprodução normal. O timbre e a resposta de aceleração livre são aproximações, sem calibração por gravação do veículo. [SAE, origem do pulso nas válvulas de escape](https://saemobilus.sae.org/papers/a-simple-approach-estimation-exhaust-noise-source-valves-2019-24-0174)
 
 ## Auditoria técnica · 21/11/2026
 
@@ -59,7 +62,20 @@ A geometria da corrente usa relação 19:38 baseada em um kit de reposição do 
 
 O curso permanece fixo quando se altera a biela. Como o bloco e o cabeçote ficam no mesmo lugar, a diferença de altura do pistão no ponto morto superior altera o volume residual em área do cilindro × diferença de comprimento. A taxa nominal é 12:1 no ajuste de referência. O volume residual nominal equivale a aproximadamente 30,27 cm³ por cilindro.
 
-### Limites da verificação
+## Sistemas do Sandero 1.0 SCe Flex 2018 brasileiro
+
+A vista dos sistemas usa o entre-eixos de 2.590 mm do catálogo brasileiro. As posições relativas seguem o motor transversal, a transmissão dianteira e os percursos até a região traseira. Volumes, fixações e rotas tridimensionais são reconstruções didáticas. O volante foi ajustado para acomodar a referência de disco de 190 mm. A cena representa a montagem e os trajetos, sem simulação térmica, hidráulica ou de marcha engatada. [Catálogo Renault Sandero 2018](https://autocatalogarchive.com/wp-content/uploads/2019/04/Renault-Sandero-2018-BR.pdf)
+
+| Sistema | Componentes e base documental |
+| --- | --- |
+| Arrefecimento | Radiador dianteiro, eletroventilador, reservatório de expansão, válvula termostática e mangueiras até a bomba e o trocador de óleo. O catálogo MTE aplica a VT574.89 ao B4D brasileiro e especifica início de abertura a 89 °C. [Manual Renault, níveis](https://cdn.group.renault.com/ren/br/renault-new-cars/editorial/manuais/manuais-sandero/2018/NU1192-8-B52-PTB.pdf#page=122) · [MTE-Thomson](https://cate.mte-thomson.com.br/pt/br/produto/detalhes/vt57489) · [Catálogo Denso, referência para a família B4D](https://www.denso-technic.com/images/document/a-c-and-thermal/en/engine-cooling-catalogue-2020.pdf) |
+| Admissão | Captação dianteira, dutos, caixa e elemento filtrante plissado, ligados à borboleta existente. [MANN-FILTER, C 27 030/1 para o Sandero II 1.0 SCe brasileiro](https://www.mann-filter.com/content/dam/website/mann-filter/mann-filter-com/br-pt/documents/informativos/Informativo%20Tecnico%2011.21%20-%20Linha%20Leve.pdf) |
+| Combustível | Tanque útil de cerca de 50 L, módulo de bomba com boia, filtro em linha e alimentação da flauta. O cofre inclui reservatório auxiliar de cerca de 0,75 L com tampa vermelha para partida a frio. [Manual Renault, tanque e partida a frio](https://cdn.group.renault.com/ren/br/renault-new-cars/editorial/manuais/manuais-sandero/2018/NU1192-8-B52-PTB.pdf#page=55) · [MAHLE, aplicação do filtro KL583](https://www.mahle-aftermarket.com/media/local-media-latin-america/catalogs/brasil/pdf-catalogos/mahle-catalogo-de-filtros-2017-web.pdf) |
+| Elétrica e partida | Bateria de 12 V, arranque com solenoide e pinhão de nove dentes, módulo de injeção e cabos até o alternador e chicote. O desenho representa o arranque convencional. [Valeo 406519, Sandero três cilindros a partir de 2017](https://assets.web4u.valeoservice.com/d8/prod/s3fs-public/media/pdf_file/field_pdf_file/Valeo%20Info%20-%20Cod%20406519%20-%20Motor%20de%20Partida%20Renault.pdf) |
+| Transmissão | Embreagem, câmbio manual de cinco marchas JH3, diferencial na carcaça e dois semieixos dianteiros. O disco usa a referência Valeo de 190 mm. [Catálogo de peças Renault PR 1452, B8J8/B4D 401/JH3](https://partsouq.com/en/catalog/genuine/pick?c=Renault&model=Logan+Sandero+II+%28PR+1452%29&ssd=%24%2AKwEqcA9lIQAAAAAVxLcB%24) · [Valeo 826435](https://assets.web4u.valeoservice.com/d8/prod/s3fs-public/media/pdf_file/field_pdf_file/Valeo%20Info%20LAN%C3%87AMENTO%20826435.pdf) |
+| Escapamento | Tubulação a partir do catalisador, flexível, silencioso intermediário e traseiro. A Renault identifica os dois silenciosos na configuração B4D 401 manual do Sandero brasileiro. [Tabela de ruído da Renault, linhas 115 e 123](https://cdn.group.renault.com/ren/br/renault-new-cars/editorial/discover-renault/renault-brasil/pdfs/tabela-ru%C3%ADdo-site-renault-v31-12-12018-05.09.pdf.asset.pdf/c692ecbc84.pdf) |
+
+## Limites da verificação do motor
 
 - O comprimento entre centros da biela HS, as posições dos acessórios, o sentido observado da polia, a geometria dos dutos e as folgas reais de montagem exigem desenho de fabricação ou medições de um B4D 401 identificado.
 - A duração e o levantamento de válvulas, as faixas reais dos variadores e os mapas de centelha e injeção exigem documentação de serviço/calibração ou medições instrumentadas.

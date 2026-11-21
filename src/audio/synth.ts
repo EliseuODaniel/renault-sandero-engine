@@ -1,17 +1,18 @@
-import { specification, wrap } from '../engine/specifications/b4d'
-import { firingInterval } from '../engine/timing/cycle'
-import { exhaustPulse, noiseGenerator, pulseSpacing } from './impulse'
+import { cylinderIds, specification } from '../engine/specifications/b4d'
+import { exhaustEvents, type Timing } from '../engine/timing/cycle'
+import { exhaustPulse, noiseGenerator, pulsePlaybackRate } from './impulse'
 
 type Motion = {
   rpm: number
   load: number
   volume: number
+  from: number
   angle: number
-  advance: number
+  elapsed: number
+  frameTime: number
+  rate: number
+  timing: Timing
 }
-
-const lookahead = .080
-const startupLead = .029
 
 export function createSynth() {
   let context: AudioContext | undefined
@@ -22,9 +23,7 @@ export function createSynth() {
   let intakeFilter: BiquadFilterNode
   let pulses: AudioBuffer[]
   let motion: Motion | undefined
-  let timer: ReturnType<typeof setInterval> | undefined
-  let nextPulse = 0
-  let ignition = 0
+  let clockOffset: number | undefined
   const active = new Set<AudioBufferSourceNode>()
 
   function prepare(ctx: AudioContext) {
@@ -42,15 +41,21 @@ export function createSynth() {
     exhaustFilter = ctx.createBiquadFilter()
     exhaustFilter.type = 'lowpass'
     exhaustFilter.Q.value = .54
-    const dcBlocker = ctx.createBiquadFilter()
-    dcBlocker.type = 'highpass'
-    dcBlocker.frequency.value = 33
-    dcBlocker.Q.value = .62
-    exhaust.connect(exhaustFilter).connect(dcBlocker).connect(master)
-    pulses = Array.from({ length: 3 }, (_, cylinder) => {
-      const pulse = exhaustPulse(ctx.sampleRate, cylinder)
-      const buffer = ctx.createBuffer(1, pulse.length, ctx.sampleRate)
-      buffer.copyToChannel(pulse, 0)
+    const exhaustHighpass = ctx.createBiquadFilter()
+    exhaustHighpass.type = 'highpass'
+    exhaustHighpass.frequency.value = 32
+    exhaustHighpass.Q.value = .65
+    const pipe = ctx.createBiquadFilter()
+    pipe.type = 'peaking'
+    pipe.frequency.value = 116
+    pipe.Q.value = .83
+    pipe.gain.value = 4.5
+    exhaust.connect(exhaustFilter).connect(exhaustHighpass).connect(pipe).connect(master)
+
+    pulses = cylinderIds.map(id => {
+      const wave = exhaustPulse(id)
+      const buffer = ctx.createBuffer(1, wave.length, ctx.sampleRate)
+      buffer.copyToChannel(wave, 0)
       return buffer
     })
 
@@ -65,38 +70,18 @@ export function createSynth() {
     intake.gain.value = 0
     intakeFilter = ctx.createBiquadFilter()
     intakeFilter.type = 'bandpass'
-    intakeFilter.Q.value = .80
+    intakeFilter.Q.value = .62
     source.connect(intakeFilter).connect(intake).connect(master)
     source.start()
   }
 
-  function schedule() {
-    const ctx = context
-    const state = motion
-    if (!ctx || ctx.state !== 'running' || !state) return
-    const now = ctx.currentTime
-    if (nextPulse < now) nextPulse = now + startupLead
-    while (nextPulse <= now + lookahead) {
-      const source = ctx.createBufferSource()
-      source.buffer = pulses[wrap(ignition, 3)]
-      source.connect(exhaust)
-      active.add(source)
-      source.onended = () => { active.delete(source); source.disconnect() }
-      source.start(nextPulse)
-      ignition++
-      nextPulse += pulseSpacing(state.rpm)
-    }
-  }
-
   function silence() {
     motion = undefined
-    if (timer != null) clearInterval(timer)
-    timer = undefined
+    clockOffset = undefined
     if (!context || context.state === 'closed') return
     const now = context.currentTime
-    master.gain.setTargetAtTime(0, now, .007)
-    intake.gain.setTargetAtTime(0, now, .009)
-    for (const source of active) source.stop(now + .022)
+    master.gain.setTargetAtTime(0, now, .004)
+    for (const source of active) source.stop(now + .014)
     active.clear()
   }
 
@@ -112,23 +97,34 @@ export function createSynth() {
       const ctx = context
       if (!ctx || ctx.state !== 'running') return
       const now = ctx.currentTime
-      const speed = state.rpm / specification.rpmLimit
+      const speed = Math.min(1, state.rpm / specification.rpmLimit)
       const previous = motion
       motion = state
       if (!previous || previous.volume !== state.volume) {
-        master.gain.setTargetAtTime(state.volume * .68, now, .026)
+        master.gain.setTargetAtTime(state.volume * .86, now, .020)
       }
-      if (!previous || Math.abs(previous.rpm - state.rpm) >= 1 || Math.abs(previous.load - state.load) >= .001) {
-        exhaust.gain.setTargetAtTime((.35 + state.load * .52) / Math.sqrt(1 + speed * 1.4), now, .045)
-        exhaustFilter.frequency.setTargetAtTime(535 + 910 * speed + 770 * state.load, now, .058)
-        intake.gain.setTargetAtTime(.009 + .016 * speed + .13 * state.load ** 2, now, .088)
-        intakeFilter.frequency.setTargetAtTime(330 + 980 * speed + 360 * state.load, now, .070)
+      if (previous?.rpm !== state.rpm || previous.load !== state.load || previous.rate !== state.rate) {
+        exhaust.gain.setTargetAtTime(.47 + .16 * speed + .45 * state.load, now, .040)
+        exhaustFilter.frequency.setTargetAtTime(340 + 1120 * speed + 620 * state.load, now, .040)
+        intake.gain.setTargetAtTime(state.rate === 1 ? .006 + .014 * speed + .085 * state.load ** 2 : 0, now, .038)
+        intakeFilter.frequency.setTargetAtTime(410 + 880 * speed + 440 * state.load, now, .048)
       }
-      if (timer == null) {
-        ignition = Math.ceil((state.angle + state.advance) / firingInterval)
-        nextPulse = now + startupLead + (ignition * firingInterval - state.angle - state.advance) / (6 * state.rpm)
-        timer = setInterval(schedule, 23)
-        schedule()
+
+      // Recover sub-frame spacing at full speed without an independent pulse
+      // clock. Smoothing the clock offset rejects Web Audio render-quantum jitter.
+      const offset = now - performance.now() / 1000
+      clockOffset = clockOffset == null ? offset : clockOffset + .05 * (offset - clockOffset)
+      const frameEnd = state.frameTime / 1000 + clockOffset
+      for (const event of exhaustEvents(state.from, state.angle, state.timing)) {
+        const remaining = state.elapsed * (state.angle - event.angle) / (state.angle - state.from)
+        const start = state.rate === 1 ? Math.max(now, frameEnd + .045 - remaining) : now
+        const source = ctx.createBufferSource()
+        source.buffer = pulses[event.id - 1]
+        source.playbackRate.value = pulsePlaybackRate(state.rpm, source.buffer.duration)
+        source.connect(exhaust)
+        active.add(source)
+        source.onended = () => { active.delete(source); source.disconnect() }
+        source.start(start)
       }
     },
     silence,

@@ -1,18 +1,19 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
-  Activity, Aperture, Box, ChevronDown, CircleHelp, Crosshair, Droplet, Flame, Layers3,
-  Maximize, Minimize, Mouse, Pause, Play, Power, RotateCcw, ScanLine, Settings2, Tags, Volume2, VolumeX,
+  Activity, Aperture, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, CircleHelp, Crosshair, Droplet, Flame, Layers3,
+  Maximize, Minimize, Mouse, Network, Pause, Play, Power, RotateCcw, ScanLine, Settings2, Tags, Volume2, VolumeX,
 } from 'lucide-react'
 import { createSynth } from '../audio/synth'
 import { fuelTint } from '../engine/components/fuel-layout'
-import type { PartInfo } from '../engine/components/catalog'
+import type { PartInfo, PartKind } from '../engine/components/catalog'
+import { vehicleSystems, type VehicleSystem, type VehicleView } from '../engine/components/vehicle-systems'
 import { acousticLoad, advanceRevs, revTarget } from '../engine/kinematics/revs'
 import { effectiveCompressionRatio, engineState } from '../engine/kinematics/mechanism'
 import { mm, rodAdjustment, specification as spec, wrap, type CylinderId } from '../engine/specifications/b4d'
 import type { Fuel } from '../engine/telemetry/performance'
 import { burnDuration, cams, defaultTiming, firingAngle, ignitionAge, injectionPulse, injectionWindow, mixtureInflow, sparkDuration, valveWindow, type Timing } from '../engine/timing/cycle'
 import { mountViewport } from '../scene/rendering/viewport'
-import { modes, type Mode, type SceneOptions } from '../scene/view'
+import { modes, type Mode, type Navigation, type SceneOptions } from '../scene/view'
 import { format, IconButton, Range } from './controls/inputs'
 import { Pedals } from './controls/Pedals'
 import { Telemetry } from './dashboard/Telemetry'
@@ -21,12 +22,15 @@ import { Dialog } from './panels/Dialog'
 import { Parts } from './panels/Parts'
 
 const modeIcons = [Box, Layers3, Aperture, ScanLine, Flame, Droplet, Crosshair]
+const navigationModes = { orbit: 'Girar', pan: 'Mover vista', walk: 'Explorar' } as const
 const playbackRates = [.01, .1, .25, .5, 1]
 const flameInspectionAge = Math.round(burnDuration * 2 / 3)
-const defaultCamera = (mode: Mode) => mode === 'injection' ? 'fuel' : mode === 'combustion' ? 'chamber' : 'studio'
+const defaultCamera = (mode: Mode, vehicleScope: boolean): SceneOptions['camera'] =>
+  mode === 'injection' ? 'fuel' : mode === 'combustion' ? 'chamber' : vehicleScope ? 'vehicle' : 'studio'
 const initialOptions: SceneOptions = {
   mode: 'cutaway', opacity: .26, explosion: .7, selected: 'piston-2', cylinder: 1,
   labels: false, quality: 'auto', particles: .8, camera: 'studio', cameraRevision: 0,
+  vehicleView: 'overview', vehicleScope: false,
 }
 const initialAngle = 19
 
@@ -44,17 +48,21 @@ export function App() {
   const [sound, setSound] = useState(true)
   const [volume, setVolume] = useState(.42)
   const [fullscreen, setFullscreen] = useState(false)
+  const [navigation, setNavigation] = useState<Navigation>('orbit')
   const [pane, setPane] = useState<'telemetry' | 'parts'>('telemetry')
   const [dialog, setDialog] = useState<'settings' | 'charts' | 'reference'>()
   const [status, setStatus] = useState<'loading' | 'ready' | 'lost' | 'error'>('loading')
   const [parts, setParts] = useState<PartInfo[]>([])
   const stage = useRef<HTMLElement>(null)
   const labels = useRef<HTMLDivElement>(null)
+  const cameraNavigation = useRef<Pick<ReturnType<typeof mountViewport>, 'travel' | 'navigate' | 'focusSelected'> | undefined>(undefined)
   const [synth] = useState(createSynth)
   const simulation = useRef({ angle: initialAngle, rpm: 0, sampleTime: 0 })
   const current = useRef({ options, timing, on, paused, target, rate, sound, volume, pedalDown })
   current.current = { options, timing, on, paused, target, rate, sound, volume, pedalDown }
   const tint = modes.find(m => m.id === options.mode)!
+  const system = options.vehicleView === 'overview' ? undefined : vehicleSystems[options.vehicleView]
+  const systemKinds: readonly PartKind[] | undefined = options.vehicleScope ? system?.parts : undefined
   const change = (patch: Partial<SceneOptions>) => setOptions(o => ({ ...o, ...patch }))
   const adjust = (patch: Partial<Timing>) => setTiming(t => ({ ...t, ...patch }))
 
@@ -62,7 +70,7 @@ export function App() {
     let close: (() => void) | undefined
     const audio = synth
     try {
-      close = mountViewport(stage.current!, labels.current!, {
+      const viewport = mountViewport(stage.current!, labels.current!, {
         parts: setParts,
         select: id => {
           setOptions(o => ({ ...o, selected: id }))
@@ -74,6 +82,8 @@ export function App() {
           return { state: engineState(simulation.current.angle, timing), timing, options }
         },
       })
+      close = viewport.dispose
+      cameraNavigation.current = viewport
     } catch (error) {
       console.error('Falha ao iniciar o visualizador 3D', error)
       setStatus('error')
@@ -88,10 +98,12 @@ export function App() {
       const clock = simulation.current
       const rpmGoal = revTarget(target, pedalDown)
       const rpmBefore = clock.rpm
+      const from = clock.angle
       clock.rpm = advanceRevs(rpmBefore, rpmGoal, dt)
       clock.angle += 3 * (rpmBefore + clock.rpm) * rate * dt
       if (sound && volume > 0) audio.play({
-        rpm: clock.rpm, angle: clock.angle, load: acousticLoad(clock.rpm, rpmGoal), volume, advance: timing.advance,
+        rpm: clock.rpm, from, angle: clock.angle, frameTime: now, elapsed: dt,
+        rate, timing, load: acousticLoad(clock.rpm, rpmGoal), volume,
       })
       clock.sampleTime += dt
       if (clock.sampleTime >= 1 / 20) {
@@ -115,6 +127,7 @@ export function App() {
     return () => {
       cancelAnimationFrame(frame)
       close?.()
+      cameraNavigation.current = undefined
       audio.dispose()
       window.removeEventListener('blur', releasePedal)
       document.removeEventListener('visibilitychange', onVisibility)
@@ -135,11 +148,35 @@ export function App() {
     else enableSound()
   }
   function setMode(mode: Mode) {
-    change({ mode, camera: defaultCamera(mode) })
+    change({ mode, camera: defaultCamera(mode, options.vehicleScope) })
     if (mode === 'isolated') setPane('parts')
     if (mode === 'combustion' || mode === 'injection') setPane('telemetry')
     if (mode === 'injection' && (!on || paused)) inspectPulse(options.cylinder)
     if (mode === 'combustion' && (!on || paused)) inspectIgnition(options.cylinder, flameInspectionAge)
+  }
+
+  function toggleVehicleScope() {
+    const vehicleScope = !options.vehicleScope
+    const mode = vehicleScope ? 'assembly' : options.mode
+    change({ vehicleScope, mode, camera: defaultCamera(mode, vehicleScope), vehicleView: 'overview' })
+    if (vehicleScope) setVehicleView('overview')
+  }
+
+  function setVehicleView(vehicleView: VehicleView) {
+    change({ vehicleView, selected: vehicleView === 'overview' ? 'radiator' : vehicleSystems[vehicleView].parts[0] })
+    setPane('parts')
+  }
+
+  function selectNavigation(mode: Navigation) {
+    setNavigation(mode)
+    cameraNavigation.current?.navigate(mode)
+  }
+
+  function showOverview() {
+    const detail = options.mode === 'isolated' || options.mode === 'injection' || options.mode === 'combustion'
+    const mode = detail ? options.vehicleScope ? 'assembly' : 'cutaway' : options.mode
+    change({ mode, vehicleView: 'overview', camera: defaultCamera(mode, options.vehicleScope), cameraRevision: options.cameraRevision + 1 })
+    selectNavigation('orbit')
   }
 
   function inspectPulse(cylinder: CylinderId) {
@@ -204,7 +241,7 @@ export function App() {
       : part.kind === 'exhaust' || part.kind === 'exhaustcam' ? cams.exhaust.center - 55 : 0
     const combustion = ['plug', 'intake', 'exhaust'].includes(part.kind)
     const mode = combustion ? 'combustion' : 'cutaway'
-    change({ mode, cylinder: id, camera: defaultCamera(mode) })
+    change({ mode, cylinder: id, camera: defaultCamera(mode, options.vehicleScope) })
     seek(wrap(local + firingAngle(id), 720))
     setRate(.01)
     setTarget(spec.idleRpm)
@@ -264,25 +301,39 @@ export function App() {
               const Icon = modeIcons[i]
               return <button type="button" data-mode={id} key={id} aria-pressed={options.mode === id} onClick={() => setMode(id)}><Icon size={16} /> <span>{label}</span></button>
             })}
+            <button type="button" data-mode="systems" aria-pressed={options.vehicleScope} onClick={toggleVehicleScope}><Network size={16} /> <span>Sistemas</span></button>
           </div>
-          <section ref={stage} className="stage" data-testid="stage" data-state={status} data-mode={options.mode} aria-label="Visualizador 3D">
+          {options.vehicleScope && <div className="systems-bar">
+            <label className="camera-select">
+              <select aria-label="Sistema do veículo" value={options.vehicleView}
+                onChange={event => setVehicleView(event.target.value as VehicleView)}>
+                <option value="overview">Visão geral</option>
+                {(Object.keys(vehicleSystems) as VehicleSystem[]).map(id => <option key={id} value={id}>{vehicleSystems[id].label}</option>)}
+              </select><ChevronDown size={14} />
+            </label>
+            <span>{system?.route ?? 'Conjuntos do cofre ao assoalho · Geometria e roteamento aproximados'}</span>
+          </div>}
+          <section ref={stage} className="stage" data-testid="stage" data-state={status} data-mode={options.mode}
+            data-scope={options.vehicleScope ? 'vehicle' : 'engine'} aria-label="Visualizador 3D">
             <div className="stage-grid" aria-hidden="true" />
             <div ref={labels} className="labels-layer" />
             <div className="stage-top">
-              <div className="view-readout"><span>{tint.label}</span><small>{tint.detail}</small></div>
+              <div className="view-readout"><span>{tint.label}</span><small>{options.vehicleScope ? system?.label ?? 'Cofre e assoalho' : tint.detail}</small></div>
               <div className="stage-tools">
                 <label className="camera-select" title="Posição da câmera">
                   <select aria-label="Posição da câmera" value={options.camera} onChange={event => change({ camera: event.target.value as SceneOptions['camera'], cameraRevision: options.cameraRevision + 1 })}>
                     <option value="studio">Perspectiva</option>
                     <option value="front">Frontal</option>
+                    <option value="top">Superior</option>
                     <option value="timing">Distribuição</option>
                     <option value="exhaust">Escape</option>
                     <option value="fuel">Detalhe do injetor</option>
                     <option value="chamber">Detalhe da câmara</option>
+                    <option value="vehicle">Cofre e assoalho</option>
                   </select><ChevronDown size={13} />
                 </label>
                 <IconButton label="Rótulos 3D" pressed={options.labels} onClick={() => change({ labels: !options.labels })}><Tags size={16} /></IconButton>
-                <IconButton label="Recentrar câmera" onClick={() => change({ camera: defaultCamera(options.mode), cameraRevision: options.cameraRevision + 1 })}><RotateCcw size={16} /></IconButton>
+                <button type="button" className="camera-overview" onClick={showOverview}><RotateCcw size={15} /> Ver tudo</button>
                 <IconButton label={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'} onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}</IconButton>
               </div>
             </div>
@@ -310,7 +361,27 @@ export function App() {
             {options.mode === 'exploded' && <div className="mode-overlay"><Range label="Desmontagem" value={options.explosion * 100} max={100} display={`${Math.round(options.explosion * 100)}%`} onChange={value => change({ explosion: value / 100 })} compact /></div>}
             {options.mode === 'xray' && <div className="mode-overlay"><Range label="Transparência" value={Math.round((1 - options.opacity) * 100)} min={5} max={95} display={`${Math.round((1 - options.opacity) * 100)}%`} onChange={value => change({ opacity: 1 - value / 100 })} compact /></div>}
             <div className="stage-foot">
-              <span><Mouse size={14} /> Arraste para orbitar <b>·</b> Role para aproximar</span>
+              <div className="camera-dock">
+                <div className="camera-modes" role="group" aria-label="Navegação da câmera">
+                  {(Object.keys(navigationModes) as Navigation[]).map(mode =>
+                    <button key={mode} type="button" aria-pressed={navigation === mode} onClick={() => selectNavigation(mode)}>{navigationModes[mode]}</button>
+                  )}
+                  <button type="button" className="focus-selection" onClick={() => {
+                    selectNavigation('orbit')
+                    cameraNavigation.current?.focusSelected()
+                  }} title="Enquadrar peça selecionada"><Crosshair size={14} /> Focar peça</button>
+                </div>
+                <span className="navigation-hint"><Mouse size={14} /> {navigation === 'walk'
+                  ? 'Arraste para olhar · WASD move · Q/E altera altura'
+                  : navigation === 'pan' ? 'Arraste para deslocar · role ou faça pinça para aproximar'
+                    : 'Arraste para girar · role ou faça pinça para aproximar'}</span>
+              </div>
+              <div className="camera-travel">
+                {navigation === 'walk' && <IconButton label="Mover câmera à esquerda" onClick={() => cameraNavigation.current?.travel(0, -1)}><ArrowLeft size={16} /></IconButton>}
+                <IconButton label="Avançar câmera" onClick={() => cameraNavigation.current?.travel(1)}><ArrowUp size={16} /></IconButton>
+                <IconButton label="Recuar câmera" onClick={() => cameraNavigation.current?.travel(-1)}><ArrowDown size={16} /></IconButton>
+                {navigation === 'walk' && <IconButton label="Mover câmera à direita" onClick={() => cameraNavigation.current?.travel(0, 1)}><ArrowRight size={16} /></IconButton>}
+              </div>
               <span className="axis" aria-hidden="true"><i /><i /><i /><b>X</b><b>Y</b><b>Z</b></span>
             </div>
           </section>
@@ -344,7 +415,9 @@ export function App() {
           <div className="panel-content">
             {pane === 'telemetry' ? <Telemetry rpm={liveRpm} engine={engine} angle={angle} timing={timing}
               cylinder={options.cylinder} onCylinder={selectCylinder} fuel={fuel} onCharts={() => setDialog('charts')} />
-              : <Parts parts={parts} selected={options.selected} onSelect={selected => change({ selected })}
+              : <Parts key={options.vehicleScope ? options.vehicleView : 'engine'}
+                parts={systemKinds ? parts.filter(part => systemKinds.includes(part.kind)) : parts}
+                selected={options.selected} onSelect={selected => change({ selected })}
                 isolate={() => setMode('isolated')} demonstrate={demonstrate} />}
           </div>
           <div className="panel-footer"><i className={on && !paused ? 'live' : ''} /> {statusLabel}</div>
@@ -394,7 +467,7 @@ export function App() {
           <label className="setting-select">Qualidade<span className="select-wrap"><select aria-label="Qualidade gráfica" value={options.quality} onChange={event => change({ quality: event.target.value as SceneOptions['quality'] })}><option value="auto">Adaptativa</option><option value="high">Alta · AO e bloom</option><option value="low">Baixa</option></select><ChevronDown size={14} /></span></label>
           <Range label="Densidade de partículas" value={options.particles * 100} max={100} display={`${Math.round(options.particles * 100)}%`} onChange={value => change({ particles: value / 100 })} compact />
           <Range label="Volume sintético" value={volume * 100} max={100} display={`${Math.round(volume * 100)}%`} onChange={value => setVolume(value / 100)} compact />
-          <p className="setting-note">O áudio sintético segue a rotação efetiva em tempo real, inclusive durante a visualização em câmera lenta.</p>
+          <p className="setting-note">O som acompanha a animação. Em câmera lenta, cada abertura do escape produz um pulso separado.</p>
         </section>
       </div>
     </Dialog>}

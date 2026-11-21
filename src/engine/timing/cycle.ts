@@ -86,11 +86,19 @@ export function mixtureInflow(phase: number, intakeLift: number, timing: Timing)
   return available * valve * Math.max(0, intakeFlow(phase, timing))
 }
 
-export function ignitionEvents(from: number, to: number, advance: number) {
-  const after = Math.floor((from + advance) / firingInterval) + 1
-  const last = Math.floor((to + advance) / firingInterval)
+function cylinderEvents(from: number, to: number, phase: number) {
+  const after = Math.floor((from - phase) / firingInterval) + 1
+  const last = Math.floor((to - phase) / firingInterval)
   return Array.from({ length: Math.max(0, last - after + 1) }, (_, index) => {
     const step = after + index
-    return { angle: step * firingInterval - advance, id: (wrap(step, 3) + 1) as CylinderId }
+    return { angle: step * firingInterval + phase, id: (wrap(step, 3) + 1) as CylinderId }
   })
+}
+
+export function ignitionEvents(from: number, to: number, advance: number) {
+  return cylinderEvents(from, to, -advance)
+}
+
+export function exhaustEvents(from: number, to: number, timing: Timing) {
+  return cylinderEvents(from, to, valveWindow('exhaust', timing).open)
 }

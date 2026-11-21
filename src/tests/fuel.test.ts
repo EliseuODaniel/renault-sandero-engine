@@ -14,7 +14,7 @@ it('emite um único jato por vez, da ponta do injetor para o duto a montante das
   const mixtures = scene.children.filter((child): child is T.Points => child instanceof T.Points && child.name === 'intake-mixture')
   const { start, duration } = injectionWindow(defaultTiming)
   const options: SceneOptions = { mode: 'injection', cylinder: 1, opacity: .2, explosion: 0, selected: '',
-    labels: false, quality: 'auto', particles: 1, camera: 'fuel', cameraRevision: 0 }
+    labels: false, quality: 'auto', particles: 1, camera: 'fuel', cameraRevision: 0, vehicleView: 'overview', vehicleScope: false }
   expect(jets).toHaveLength(3)
   for (const id of cylinderIds) {
     effect.update(engineState(firingAngle(id) + start + duration / 2, defaultTiming),

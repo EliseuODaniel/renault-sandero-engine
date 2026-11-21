@@ -63,3 +63,7 @@ export const cylinderX = (id: CylinderId) => (2 - id) * dimensions.cylinderPitch
 export const cylinderArea = Math.PI * (specification.bore / 2) ** 2
 export const sweptVolume = cylinderArea * specification.stroke
 export const clearanceVolume = sweptVolume / (specification.compressionRatio - 1)
+
+// The interface is positioned procedurally. The ring envelopes a nominal
+// 190 mm clutch disc. The ring and housing sizes are illustrative.
+export const flywheelMount = { x: mm(-179), bodyWidth: mm(17), ringRadius: mm(108) } as const

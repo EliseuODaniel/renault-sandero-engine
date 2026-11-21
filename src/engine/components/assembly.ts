@@ -5,7 +5,7 @@ import { vector } from '../geometry/shapes'
 import type { EngineState } from '../kinematics/mechanism'
 import type { Timing } from '../timing/cycle'
 
-type Section = 'solid' | 'clip' | 'hide' | 'cap'
+type Section = 'solid' | 'clip' | 'hide' | 'cap' | 'vehicle'
 type Actuator = (part: T.Group, state: EngineState, timing: Timing) => void
 
 export type Part = {
