@@ -13,7 +13,7 @@ import { mm, rodAdjustment, specification as spec, wrap, type CylinderId } from 
 import type { Fuel } from '../engine/telemetry/performance'
 import { burnDuration, cams, defaultTiming, firingAngle, ignitionAge, injectionPulse, injectionWindow, mixtureInflow, sparkDuration, valveWindow, type Timing } from '../engine/timing/cycle'
 import { mountViewport } from '../scene/rendering/viewport'
-import { modes, type Mode, type Navigation, type SceneOptions } from '../scene/view'
+import { defaultNavigation, modes, type Mode, type Navigation, type SceneOptions } from '../scene/view'
 import { format, IconButton, Range } from './controls/inputs'
 import { Pedals } from './controls/Pedals'
 import { Telemetry } from './dashboard/Telemetry'
@@ -22,7 +22,7 @@ import { Dialog } from './panels/Dialog'
 import { Parts } from './panels/Parts'
 
 const modeIcons = [Box, Layers3, Aperture, ScanLine, Flame, Droplet, Crosshair]
-const navigationModes = { orbit: 'Girar', pan: 'Mover vista', walk: 'Explorar' } as const
+const navigationModes = { walk: 'Drone', orbit: 'Girar' } as const
 const playbackRates = [.01, .1, .25, .5, 1]
 const flameInspectionAge = Math.round(burnDuration * 2 / 3)
 const defaultCamera = (mode: Mode, vehicleScope: boolean): SceneOptions['camera'] =>
@@ -48,14 +48,14 @@ export function App() {
   const [sound, setSound] = useState(true)
   const [volume, setVolume] = useState(.42)
   const [fullscreen, setFullscreen] = useState(false)
-  const [navigation, setNavigation] = useState<Navigation>('orbit')
+  const [navigation, setNavigation] = useState<Navigation>(defaultNavigation)
   const [pane, setPane] = useState<'telemetry' | 'parts'>('telemetry')
   const [dialog, setDialog] = useState<'settings' | 'charts' | 'reference'>()
   const [status, setStatus] = useState<'loading' | 'ready' | 'lost' | 'error'>('loading')
   const [parts, setParts] = useState<PartInfo[]>([])
   const stage = useRef<HTMLElement>(null)
   const labels = useRef<HTMLDivElement>(null)
-  const cameraNavigation = useRef<Pick<ReturnType<typeof mountViewport>, 'travel' | 'navigate' | 'focusSelected'> | undefined>(undefined)
+  const cameraNavigation = useRef<Pick<ReturnType<typeof mountViewport>, 'look' | 'navigate' | 'focusSelected' | 'lockMouse'> | undefined>(undefined)
   const [synth] = useState(createSynth)
   const simulation = useRef({ angle: initialAngle, rpm: 0, sampleTime: 0 })
   const current = useRef({ options, timing, on, paused, target, rate, sound, volume, pedalDown })
@@ -170,13 +170,18 @@ export function App() {
   function selectNavigation(mode: Navigation) {
     setNavigation(mode)
     cameraNavigation.current?.navigate(mode)
+    if (mode === 'walk') stage.current?.querySelector('canvas')?.focus({ preventScroll: true })
+  }
+
+  function turnCamera(yaw: number, pitch: number) {
+    cameraNavigation.current?.look(yaw, pitch)
+    stage.current?.querySelector('canvas')?.focus({ preventScroll: true })
   }
 
   function showOverview() {
     const detail = options.mode === 'isolated' || options.mode === 'injection' || options.mode === 'combustion'
     const mode = detail ? options.vehicleScope ? 'assembly' : 'cutaway' : options.mode
     change({ mode, vehicleView: 'overview', camera: defaultCamera(mode, options.vehicleScope), cameraRevision: options.cameraRevision + 1 })
-    selectNavigation('orbit')
   }
 
   function inspectPulse(cylinder: CylinderId) {
@@ -366,21 +371,18 @@ export function App() {
                   {(Object.keys(navigationModes) as Navigation[]).map(mode =>
                     <button key={mode} type="button" aria-pressed={navigation === mode} onClick={() => selectNavigation(mode)}>{navigationModes[mode]}</button>
                   )}
-                  <button type="button" className="focus-selection" onClick={() => {
-                    selectNavigation('orbit')
-                    cameraNavigation.current?.focusSelected()
-                  }} title="Enquadrar peça selecionada"><Crosshair size={14} /> Focar peça</button>
+                  <button type="button" className="focus-selection" onClick={() => cameraNavigation.current?.focusSelected()} title="Enquadrar peça selecionada"><Crosshair size={14} /> Focar peça</button>
                 </div>
                 <span className="navigation-hint"><Mouse size={14} /> {navigation === 'walk'
-                  ? 'Arraste para olhar · WASD move · Q/E altera altura'
-                  : navigation === 'pan' ? 'Arraste para deslocar · role ou faça pinça para aproximar'
-                    : 'Arraste para girar · role ou faça pinça para aproximar'}</span>
+                  ? 'Mouse ou setas para olhar · WASD para voar · Q/E para mover na vertical da tela'
+                  : 'Arraste para girar · Q/E para mover na vertical da tela'}</span>
               </div>
-              <div className="camera-travel">
-                {navigation === 'walk' && <IconButton label="Mover câmera à esquerda" onClick={() => cameraNavigation.current?.travel(0, -1)}><ArrowLeft size={16} /></IconButton>}
-                <IconButton label="Avançar câmera" onClick={() => cameraNavigation.current?.travel(1)}><ArrowUp size={16} /></IconButton>
-                <IconButton label="Recuar câmera" onClick={() => cameraNavigation.current?.travel(-1)}><ArrowDown size={16} /></IconButton>
-                {navigation === 'walk' && <IconButton label="Mover câmera à direita" onClick={() => cameraNavigation.current?.travel(0, 1)}><ArrowRight size={16} /></IconButton>}
+              <div className="camera-arrows" role="group" aria-label="Girar a câmera">
+                {navigation === 'walk' && <IconButton label="Mouse livre · Esc para sair" onClick={() => void cameraNavigation.current?.lockMouse()}><Mouse size={16} /></IconButton>}
+                <IconButton label="Olhar para a esquerda" onClick={() => turnCamera(.16, 0)}><ArrowLeft size={16} /></IconButton>
+                <IconButton label="Olhar para cima" onClick={() => turnCamera(0, .16)}><ArrowUp size={16} /></IconButton>
+                <IconButton label="Olhar para baixo" onClick={() => turnCamera(0, -.16)}><ArrowDown size={16} /></IconButton>
+                <IconButton label="Olhar para a direita" onClick={() => turnCamera(-.16, 0)}><ArrowRight size={16} /></IconButton>
               </div>
               <span className="axis" aria-hidden="true"><i /><i /><i /><b>X</b><b>Y</b><b>Z</b></span>
             </div>

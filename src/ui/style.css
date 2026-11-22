@@ -94,6 +94,7 @@ dt, dd { margin: 0; }
 .stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 1; outline: 0; cursor: grab; display: block; }
 .stage canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .stage canvas:active { cursor: grabbing; }
+.stage canvas[data-navigation="walk"], .stage canvas[data-navigation="walk"]:active { cursor: crosshair; }
 .stage-grid {
   position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(#9eaebe0c 1px, transparent 1px), linear-gradient(90deg, #9eaebe0c 1px, transparent 1px);
@@ -131,7 +132,7 @@ dt, dd { margin: 0; }
 }
 .camera-select svg, .select-wrap svg { position: absolute; right: 8px; pointer-events: none; }
 .stage-foot { align-items: flex-end; bottom: 12px; }
-.camera-travel { display: flex; gap: 4px; margin-left: auto; margin-right: 10px; pointer-events: auto; }
+.camera-arrows { display: flex; gap: 4px; margin-left: auto; margin-right: 10px; pointer-events: auto; }
 .camera-dock { display: grid; gap: 5px; }
 .camera-modes { display: flex; gap: 4px; pointer-events: auto; }
 .camera-modes button[aria-pressed="true"] { background: #302a1b; border-color: #796132; color: var(--accent); }
@@ -339,8 +340,8 @@ dialog::backdrop { background: #08090bbd; backdrop-filter: blur(3px); }
   .stage-foot .axis, .navigation-hint { display: none; }
   .camera-modes button, .camera-overview { min-height: 40px; font-size: 12px; padding-inline: 7px; }
   .camera-overview svg { display: none; }
-  .camera-travel { margin-right: 0; }
-  .camera-travel .icon-button { min-width: 39px; height: 39px; }
+  .camera-arrows { margin-right: 0; }
+  .camera-arrows .icon-button { min-width: 39px; height: 39px; }
   .mode-overlay { bottom: 99px; }
   .view-readout { padding-left: 6px; }
   .view-readout span { font-size: 12px; }

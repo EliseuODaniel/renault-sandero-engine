@@ -18,7 +18,6 @@ const cameraVectors = {
 export function makeCamera(canvas: HTMLCanvasElement) {
   const camera = new T.PerspectiveCamera(34, 1, .008, 24)
   const controls = new OrbitControls(camera, canvas)
-  controls.listenToKeyEvents(canvas)
   controls.enableDamping = true
   controls.dampingFactor = .105
   controls.minDistance = .10
@@ -33,44 +32,46 @@ export function makeCamera(canvas: HTMLCanvasElement) {
   const aim = controls.target.clone()
   const destination = camera.position.clone()
   let transitioning = false
+  let free = false
   const cancel = () => { transitioning = false }
   controls.addEventListener('start', cancel)
   const direction = new T.Vector3()
   const lateral = new T.Vector3()
+  const screenUp = new T.Vector3()
   const displacement = new T.Vector3()
   const attitude = new T.Euler(0, 0, 0, 'YXZ')
 
   return {
     camera, controls,
     navigate(mode: Navigation) {
-      controls.enabled = mode !== 'walk'
-      controls.mouseButtons.LEFT = mode === 'pan' ? T.MOUSE.PAN : T.MOUSE.ROTATE
-      controls.touches.ONE = mode === 'pan' ? T.TOUCH.PAN : T.TOUCH.ROTATE
+      free = mode === 'walk'
+      controls.enabled = !free
     },
-    look(x: number, y: number) {
+    look(yaw: number, pitch: number) {
       cancel()
       attitude.setFromQuaternion(camera.quaternion)
-      attitude.y -= x * .004
-      attitude.x = T.MathUtils.clamp(attitude.x - y * .004, -1.52, 1.52)
+      attitude.y += yaw
+      const limit = Math.PI / 2 - .008
+      attitude.x = T.MathUtils.clamp(attitude.x + pitch, -limit, limit)
       attitude.z = 0
       const distance = controls.getDistance()
       camera.quaternion.setFromEuler(attitude)
-      camera.getWorldDirection(direction)
+      direction.set(0, 0, -1).applyQuaternion(camera.quaternion)
       controls.target.copy(camera.position).addScaledVector(direction, distance)
-      controls.update()
     },
     travel(forward: number, sideways = 0, vertical = 0, fraction = 1) {
       cancel()
       camera.getWorldDirection(direction)
-      direction.y = 0
+      if (!free) direction.y = 0
       direction.normalize()
-      lateral.crossVectors(direction, camera.up)
+      lateral.crossVectors(direction, camera.up).normalize()
       displacement.copy(direction).multiplyScalar(forward).addScaledVector(lateral, sideways)
-      displacement.y = vertical
+      screenUp.set(0, 1, 0).applyQuaternion(camera.quaternion)
+      displacement.addScaledVector(screenUp, vertical)
       displacement.clampLength(0, 1).multiplyScalar(T.MathUtils.clamp(controls.getDistance() * .07, .008, .25) * fraction)
       camera.position.add(displacement)
       controls.target.add(displacement)
-      controls.update()
+      if (!free) controls.update()
     },
     frame(view: CameraView, scale = 1, center = new T.Vector3(0, .102, 0)) {
       aim.copy(center)
@@ -91,13 +92,19 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       this.frame(view, distance / cameraVectors[view].length(), sphere.center)
     },
     update(dt: number) {
-      if (transitioning) {
-        const t = 1 - Math.exp(-dt * 7)
-        camera.position.lerp(destination, t)
-        controls.target.lerp(aim, t)
-        if (camera.position.distanceToSquared(destination) + controls.target.distanceToSquared(aim) < .000001) {
-          transitioning = false
-        }
+      if (!transitioning) {
+        if (!free) controls.update()
+        return
+      }
+      const t = 1 - Math.exp(-dt * 7)
+      camera.position.lerp(destination, t)
+      controls.target.lerp(aim, t)
+      if (camera.position.distanceToSquared(destination) + controls.target.distanceToSquared(aim) < .000001) {
+        transitioning = false
+      }
+      if (free) {
+        camera.lookAt(controls.target)
+        return true
       }
       controls.update()
     },

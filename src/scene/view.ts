@@ -11,7 +11,8 @@ export const modes = [
 ] as const
 export type Mode = typeof modes[number]['id']
 export type CameraView = 'studio' | 'front' | 'top' | 'timing' | 'exhaust' | 'fuel' | 'chamber' | 'vehicle'
-export type Navigation = 'orbit' | 'pan' | 'walk'
+export type Navigation = 'walk' | 'orbit'
+export const defaultNavigation: Navigation = 'walk'
 export type SceneOptions = {
   mode: Mode
   opacity: number

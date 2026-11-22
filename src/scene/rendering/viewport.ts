@@ -20,7 +20,7 @@ import { addStudio } from '../lighting/studio'
 import { createFuelSpray } from '../effects/fuel'
 import { createGases } from '../effects/gases'
 import { makeCamera } from '../camera/orbit'
-import type { Navigation, SceneOptions } from '../view'
+import { defaultNavigation, type Navigation, type SceneOptions } from '../view'
 
 type Frame = { state: EngineState, timing: Timing, options: SceneOptions }
 type Callbacks = {
@@ -48,12 +48,24 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const scene = new T.Scene()
   const rig = makeCamera(canvas)
   const { camera, controls } = rig
-  let navigation: Navigation = 'orbit'
+  let navigation: Navigation = defaultNavigation
+  rig.navigate(navigation)
+  canvas.dataset.navigation = navigation
   const held = new Set<string>()
   const movementKeys = 'wasdqe'
-  const travel = (forward: number, sideways = 0) => rig.travel(forward, sideways)
+  const rotationKeys = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown'])
+  const travel = (forward: number, sideways = 0, vertical = 0, fraction = 1) => {
+    rig.travel(forward, sideways, vertical, fraction)
+    needsRender = true
+  }
+  const look = (yaw: number, pitch: number) => {
+    rig.look(yaw, pitch)
+    needsRender = true
+  }
   const navigate = (mode: Navigation) => {
     held.clear()
+    clearHover()
+    if (mode !== 'walk' && document.pointerLockElement === canvas) document.exitPointerLock()
     navigation = mode
     rig.navigate(mode)
     canvas.dataset.navigation = mode
@@ -65,9 +77,16 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       focusPart(index.get(callbacks.frame().options.selected))
       return
     }
+    if (rotationKeys.has(key)) {
+      event.preventDefault()
+      if (!held.has(key)) look(.035 * (+(key === 'arrowleft') - +(key === 'arrowright')),
+        .035 * (+(key === 'arrowup') - +(key === 'arrowdown')))
+      held.add(key)
+      return
+    }
     if (key.length !== 1 || !movementKeys.includes(key)) return
     event.preventDefault()
-    if (!held.has(key)) rig.travel(+(key === 'w') - +(key === 's'), +(key === 'd') - +(key === 'a'), +(key === 'e') - +(key === 'q'))
+    if (!held.has(key)) travel(+(key === 'w') - +(key === 's'), +(key === 'd') - +(key === 'a'), +(key === 'e') - +(key === 'q'))
     held.add(key)
   }
   const releaseKey = (event: KeyboardEvent) => held.delete(event.key.toLowerCase())
@@ -172,14 +191,18 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     canvas.style.cursor = ''
   }
   function pointerMove(event: PointerEvent) {
+    if (document.pointerLockElement === canvas) {
+      look(-event.movementX * .0045, -event.movementY * .0045)
+      return
+    }
     if (pointerDown && Math.hypot(event.clientX - pointerDown[0], event.clientY - pointerDown[1]) > 5) dragging = true
     if (looking?.id === event.pointerId) {
-      rig.look(event.clientX - looking.x, event.clientY - looking.y)
+      look((looking.x - event.clientX) * .0045, (looking.y - event.clientY) * .0045)
       looking.x = event.clientX
       looking.y = event.clientY
       return
     }
-    if (event.pointerType !== 'mouse' || dragging) return
+    if (navigation === 'walk' || event.pointerType !== 'mouse' || dragging) return
     const mesh = pick(event)
     if (!mesh) { clearHover(); return }
     needsRender = true
@@ -193,6 +216,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   function start(event: PointerEvent) {
     if (event.button !== 0 || !event.isPrimary) return
     canvas.focus({ preventScroll: true })
+    if (document.pointerLockElement === canvas) return
     pointerDown = [event.clientX, event.clientY]
     dragging = false
     if (navigation === 'walk') {
@@ -225,11 +249,20 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   function doubleClick(event: MouseEvent) {
     focusPart(pick(event)?.userData.owner as Part | undefined)
   }
+  async function lockMouse() {
+    canvas.focus({ preventScroll: true })
+    try {
+      await canvas.requestPointerLock?.()
+    } catch {
+      // Drag-to-look remains available when the browser denies pointer lock.
+    }
+  }
   canvas.addEventListener('pointermove', pointerMove)
   canvas.addEventListener('pointerleave', clearHover)
   canvas.addEventListener('pointerdown', start)
   canvas.addEventListener('pointerup', finish)
   canvas.addEventListener('pointercancel', cancelPointer)
+  canvas.addEventListener('lostpointercapture', cancelPointer)
   canvas.addEventListener('dblclick', doubleClick)
 
   const variants = new Map<string, T.Material>()
@@ -353,7 +386,10 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     if (lost) return
     if (held.size && elapsed > 0) {
       const step = (plus: string, minus: string) => +held.has(plus) - +held.has(minus)
-      rig.travel(step('w', 's'), step('d', 'a'), step('e', 'q'), elapsed * 12)
+      const yaw = step('arrowleft', 'arrowright'), pitch = step('arrowup', 'arrowdown')
+      if (yaw || pitch) look(yaw * elapsed * 1.45, pitch * elapsed * 1.45)
+      const forward = step('w', 's'), sideways = step('d', 'a'), vertical = step('e', 'q')
+      if (forward || sideways || vertical) travel(forward, sideways, vertical, elapsed * 12)
     }
     const { mode } = options
     if (options.quality !== quality) {
@@ -423,7 +459,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     needsRender ||= needsShadow || previous !== options
     previous = options
     studio.platform.visible = !options.vehicleScope && mode !== 'exploded' && mode !== 'isolated' && mode !== 'injection'
-    rig.update(elapsed)
+    if (rig.update(elapsed)) needsRender = true
     if (!needsRender) return
     needsRender = false
     renderer.shadowMap.needsUpdate = needsShadow
@@ -455,6 +491,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     canvas.removeEventListener('blur', releaseKeys)
     window.removeEventListener('blur', releaseKeys)
     canvas.removeEventListener('pointercancel', cancelPointer)
+    canvas.removeEventListener('lostpointercapture', cancelPointer)
     canvas.removeEventListener('dblclick', doubleClick)
     canvas.removeEventListener('pointermove', pointerMove)
     canvas.removeEventListener('pointerleave', clearHover)
@@ -485,7 +522,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     studio.dispose()
     studio.key.shadow.dispose()
     renderer.dispose()
+    if (document.pointerLockElement === canvas) document.exitPointerLock()
     canvas.remove()
   }
-  return { dispose, travel, navigate, focusSelected: () => focusPart(index.get(callbacks.frame().options.selected)) }
+  return { dispose, look, navigate, lockMouse, focusSelected: () => focusPart(index.get(callbacks.frame().options.selected)) }
 }
