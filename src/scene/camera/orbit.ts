@@ -5,14 +5,14 @@ import type { CameraView, Navigation } from '../view'
 const aspectScale = (aspect: number) => Math.max(1, 1.04 / aspect)
 
 const cameraVectors = {
-  studio: new T.Vector3(.36, .266, .72),
+  studio: new T.Vector3(-.36, .266, .72),
   front: new T.Vector3(0, .075, .80),
   top: new T.Vector3(0, .85, .0001),
-  timing: new T.Vector3(.78, .16, .23),
-  exhaust: new T.Vector3(-.29, .245, -.77),
-  fuel: new T.Vector3(.58, .48, .43),
+  timing: new T.Vector3(-.78, .16, .23),
+  exhaust: new T.Vector3(.29, .245, -.77),
+  fuel: new T.Vector3(-.58, .48, .43),
   chamber: new T.Vector3(0, -.035, .80),
-  vehicle: new T.Vector3(.94, .91, .47),
+  vehicle: new T.Vector3(-.94, .91, .47),
 }
 
 export function makeCamera(canvas: HTMLCanvasElement) {
@@ -76,6 +76,12 @@ export function makeCamera(canvas: HTMLCanvasElement) {
     frame(view: CameraView, scale = 1, center = new T.Vector3(0, .102, 0)) {
       aim.copy(center)
       destination.copy(aim).addScaledVector(cameraVectors[view], scale * aspectScale(camera.aspect))
+      transitioning = true
+    },
+    focusAt(center: readonly [number, number, number], dir: readonly [number, number, number], distance: number) {
+      aim.set(center[0], center[1], center[2])
+      direction.set(dir[0], dir[1], dir[2]).normalize()
+      destination.copy(aim).addScaledVector(direction, distance * aspectScale(camera.aspect))
       transitioning = true
     },
     resize(aspect: number) {

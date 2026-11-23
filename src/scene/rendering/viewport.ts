@@ -20,12 +20,13 @@ import type { Timing } from '../../engine/timing/cycle'
 import { addStudio } from '../lighting/studio'
 import { createFuelSpray } from '../effects/fuel'
 import { createCurrent } from '../effects/current'
+import { createDriveFlows } from '../effects/drive-flows'
 import { createLubrication } from '../effects/lubrication'
 import { createGases } from '../effects/gases'
 import { makeCamera } from '../camera/orbit'
-import { showsOil, defaultNavigation, type Navigation, type SceneOptions } from '../view'
+import { showsOil, defaultNavigation, type GuideMotion, type Navigation, type SceneOptions } from '../view'
 
-type Frame = { state: EngineState, timing: Timing, options: SceneOptions }
+type Frame = { state: EngineState, timing: Timing, options: SceneOptions, motion?: GuideMotion }
 type Callbacks = {
   soundCues: () => SoundCue[]
   frame: () => Frame
@@ -115,6 +116,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   scene.add(engine.root)
   const gases = createGases(scene)
   const currentFlow = createCurrent(scene)
+  const driveFlows = createDriveFlows(scene)
   const oil = createLubrication(scene)
   const fuel = createFuelSpray(scene)
   const inspectable = engine.parts.filter(p => p.section !== 'cap' || p.info.kind === 'chamber')
@@ -282,6 +284,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const nearby = new Set(['plug', 'head', 'chamber', 'piston', 'liner', 'intake', 'exhaust', 'spring', 'tappet', 'rod'])
   const fuelView = new Set(['rail', 'injector', 'manifold', 'throttle', 'head', 'intake', 'liner', 'piston', 'chamber', 'plug', 'block'])
   const installedEngine = new Set<PartKind>(['block', 'head', 'sump', 'cover', 'timingcover'])
+  const xrayInternal = new Set<PartKind>(['fuelPump', 'airfilter', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'starter', 'alternator', 'thermostat', 'water', 'oilpump', 'rail', 'injector'])
   const sectionable = new Set<PartKind>(['radiator', 'expansionTank', 'airbox', 'fuelTank', 'coldStart', 'battery', 'transmission', 'resonator', 'muffler'])
   const vehiclePlanes = new Map(engine.parts.filter(part => part.section === 'vehicle' && sectionable.has(part.info.kind)).map(part => [
     part.info.id, new T.Plane(new T.Vector3(-1, 0, 0), partBounds.setFromObject(part.root).getCenter(labelPoint).x),
@@ -297,15 +300,36 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     const vehicle = options.vehicleScope
     const focusedParts = vehicle ? systemParts(options.vehicleView) : undefined
     const cut = options.mode === 'cutaway' || combustion
+    const guide = options.guideVisual
+    const guideFocus = guide ? new Set<PartKind>(guide.focusParts) : undefined
+    const guideReveal = guide?.revealParts ? new Set<PartKind>(guide.revealParts) : undefined
+    const guideTransition = guide?.transitionParts ? new Set<PartKind>(guide.transitionParts) : undefined
     for (const part of engine.parts) {
       const { root, section, exterior, info } = part
       const isolated = options.mode === 'isolated' && options.selected === info.id
       const focus = !focusedParts || focusedParts.includes(info.kind)
       const vehiclePart = section === 'vehicle'
       const clip = cut ? vehiclePart ? vehiclePlanes.get(info.id) : section === 'clip' ? engine.sectionPlane : undefined : undefined
-      const reveal = vehicle && (info.kind === 'airbox' && options.selected === 'airfilter'
-        || info.kind === 'fuelTank' && options.selected === 'fuelPump'
-        || info.kind === 'transmission' && (options.selected === 'clutch' || options.selected === 'flywheel'))
+      const reveal = vehicle && (info.kind === 'airbox' && (options.selected === 'airfilter' || options.vehicleView === 'intake')
+        || info.kind === 'fuelTank' && (options.selected === 'fuelPump' || options.vehicleView === 'fuel')
+        || info.kind === 'transmission' && (options.selected === 'clutch' || options.selected === 'flywheel' || options.vehicleView === 'drivetrain'))
+      if (guide) {
+        const isFocus = guideFocus!.has(info.kind) && section !== 'cap'
+        const isReveal = !!guideReveal?.has(info.kind) && section !== 'cap'
+        const isBridge = !!guideTransition?.has(info.kind) && section !== 'cap'
+        const visibleContext = !vehiclePart ? (cut ? !(section === 'hide') : section !== 'cap') : (focus || isFocus || isReveal || isBridge)
+        root.visible = isFocus || isReveal || isBridge || visibleContext
+        const solid = isFocus && !isReveal
+        const fade = !solid
+        const opacity = isReveal ? .18 : isBridge ? .42 : highlightOil ? .07 : .11
+        part.object.traverse(object => {
+          if (!(object instanceof T.Mesh)) return
+          object.material = appearance(originals.get(object)!, clip, fade, opacity)
+          object.castShadow = !fade && !originals.get(object)!.transparent
+          if (root.visible) visibleMeshes.push(object)
+        })
+        continue
+      }
       root.visible = options.mode === 'flow' ? (
         info.index === options.cylinder && ['piston', 'intake', 'exhaust', 'plug', 'injector', 'rod'].includes(info.kind)
         || ['exhaustmanifold', 'catalyst'].includes(info.kind)
@@ -323,7 +347,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       const teachingTarget = options.teaching && info.id === options.selected && section !== 'cap'
       if (teachingTarget && options.mode !== 'isolated') root.visible = true
       const fade = !isolated && !teachingTarget && (options.teaching || highlightOil || options.mode === 'flow' && (vehiclePart || info.kind === 'exhaustmanifold' || info.kind === 'catalyst')
-        || options.mode === 'xray' && exterior
+        || options.mode === 'xray' && exterior && !(vehicle && focus && xrayInternal.has(info.kind))
         || injection && info.kind !== 'rail' && info.kind !== 'injector' && !(info.kind === 'intake' && info.index === options.cylinder)
         || combustion && (info.index != null && info.index !== options.cylinder || !nearby.has(info.kind))
         || vehicle && (reveal || !focus || vehiclePart && (combustion || injection)))
@@ -374,12 +398,15 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   let last = performance.now(), frameId = 0, average = 1 / 60, frames = 0
   let previousAngle: number | undefined
   let previousTiming: Timing | undefined
+  let previousProgress: number | undefined
+  let previousTransition: number | undefined
   let partMotion = false
   function draw(now: number) {
     frameId = requestAnimationFrame(draw)
     const elapsed = Math.min(.1, Math.max(0, (now - last) / 1000))
     last = now
-    const { state, timing, options } = callbacks.frame()
+    const { state, timing, options, motion } = callbacks.frame()
+    const currentMotion: GuideMotion = motion ?? { visual: options.guideVisual, progress: 0, transition: 1, entering: false }
     if (lost) return
     if (held.size && elapsed > 0) {
       const step = (plus: string, minus: string) => +held.has(plus) - +held.has(minus)
@@ -404,13 +431,20 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     const changed = previous == null || previous.mode !== mode || previous.selected !== options.selected
       || previous.teaching !== options.teaching || previous.oilHighlight !== options.oilHighlight || previous.opacity !== options.opacity || previous.cylinder !== options.cylinder
       || previous.vehicleView !== options.vehicleView || previous.vehicleScope !== options.vehicleScope
+      || previous.systemFlows !== options.systemFlows || previous.gear !== options.gear
+      || previous.guideVisual?.stepIndex !== options.guideVisual?.stepIndex
+      || !!previous.guideVisual !== !!options.guideVisual
     if (changed) applyOptions(options)
     const poseChanged = changed || previousAngle !== state.angle || previousTiming !== timing
+      || previousProgress !== currentMotion.progress || previousTransition !== currentMotion.transition
+      || (currentMotion.shiftProgress != null && currentMotion.shiftProgress < 1)
     if (poseChanged) {
       updateLobes(timing)
-      for (const part of engine.parts) if (part.root.visible) part.pose?.(part.object, state, timing)
+      for (const part of engine.parts) if (part.root.visible) part.pose?.(part.object, state, timing, currentMotion)
       previousAngle = state.angle
       previousTiming = timing
+      previousProgress = currentMotion.progress
+      previousTransition = currentMotion.transition
       needsShadow = true
     }
     if (previous?.explosion !== options.explosion || previous?.mode !== mode) partMotion = true
@@ -427,16 +461,23 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       needsShadow = true
     }
     if (previous == null || previous.mode !== mode || previous.cameraRevision !== options.cameraRevision || previous.vehicleScope !== options.vehicleScope
+      || previous.guideVisual?.stepIndex !== options.guideVisual?.stepIndex
+      || (options.guideVisual && previous.camera !== options.camera)
       || (mode === 'isolated' && previous.selected !== options.selected)
       || (options.vehicleScope && previous.vehicleView !== options.vehicleView)
       || (mode === 'flow' && (previous.camera !== options.camera || previous.cylinder !== options.cylinder))
       || ((mode === 'combustion' || mode === 'injection') && previous.cylinder !== options.cylinder)) {
       controls.maxDistance = options.vehicleScope || mode === 'isolated' ? 13 : 2.8
-      if (mode === 'isolated' && index.has(options.selected)) {
+      const userChangedPreset = previous != null && previous.camera !== options.camera
+        && previous.guideVisual?.stepIndex === options.guideVisual?.stepIndex
+      if (options.guideVisual && !userChangedPreset) {
+        const { target, direction, distance } = options.guideVisual.cameraFocus
+        rig.focusAt(target, direction, distance)
+      } else if (mode === 'isolated' && index.has(options.selected)) {
         bounds.setFromObject(index.get(options.selected)!.root)
         if (!bounds.isEmpty()) rig.focus(bounds, options.camera)
       } else if (mode === 'injection') {
-        rig.frame(options.camera, .51, new T.Vector3((2 - options.cylinder) * .091, .217, .084))
+        rig.frame(options.camera, .51, new T.Vector3(cylinderX(options.cylinder), .217, .084))
       } else if (mode === 'combustion' || mode === 'flow' && !options.vehicleScope) {
         rig.frame(options.camera, .40, new T.Vector3(cylinderX(options.cylinder), deck - .014, .002))
       } else if (options.vehicleScope) {
@@ -454,7 +495,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         rig.frame(options.camera, separated ? 1.77 : 1.16, new T.Vector3(0, separated ? .146 : .122, 0))
       }
     }
-    needsRender ||= needsShadow || previous !== options
+    needsRender ||= needsShadow || previous !== options || currentMotion.entering
+      || (currentMotion.shiftProgress != null && currentMotion.shiftProgress < 1)
     previous = options
     studio.platform.visible = !options.vehicleScope && mode !== 'exploded' && mode !== 'isolated' && mode !== 'injection'
     if (rig.update(elapsed)) needsRender = true
@@ -484,8 +526,13 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     renderer.shadowMap.needsUpdate = needsShadow
     needsShadow = false
     const oilSystem = options.vehicleScope && options.vehicleView === 'lubrication'
-    const circuit = options.teaching && options.vehicleView === 'electrical' ? options.selected : undefined
-    currentFlow(circuit === 'alternator' ? 'charge' : ['starter','battery','powerLines'].includes(circuit ?? '') ? 'start' : undefined, state.angle)
+    const circuit = options.vehicleScope && options.vehicleView === 'electrical'
+      && (options.teaching || options.systemFlows !== false && ['xray', 'cutaway', 'assembly'].includes(options.mode))
+      ? options.selected : undefined
+    const electricMode = options.guideVisual?.current
+      ?? (circuit === 'alternator' ? 'charge' : ['starter','battery','powerLines'].includes(circuit ?? '') ? 'start' : circuit ? 'charge' : undefined)
+    currentFlow(electricMode, state.angle)
+    driveFlows.update(state.angle, currentMotion, options)
     oil(showsOil(options), state.angle, oilSystem || options.oilHighlight ? options.oilStage ?? 'all' : 'all',
       !!options.oilHighlight)
     gases.update(state, timing, options, ratio)

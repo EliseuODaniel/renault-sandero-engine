@@ -1,5 +1,7 @@
 import type { CylinderId } from '../engine/specifications/b4d'
+import type { PartKind } from '../engine/components/catalog'
 import type { VehicleView } from '../engine/components/vehicle-systems'
+import type { GearId } from '../engine/kinematics/transmission'
 export const modes = [
   { id: 'assembly', label: 'Montado', detail: 'Vista externa' },
   { id: 'cutaway', label: 'Corte técnico', detail: 'Seção longitudinal' },
@@ -14,6 +16,58 @@ export type Mode = typeof modes[number]['id']
 export type CameraView = 'studio' | 'front' | 'top' | 'timing' | 'exhaust' | 'fuel' | 'chamber' | 'vehicle'
 export type Navigation = 'walk' | 'orbit'
 export const defaultNavigation: Navigation = 'walk'
+
+export type DriveFlowKind =
+  | 'start-circuit'
+  | 'start-crank'
+  | 'intake-air'
+  | 'fuel-feed'
+  | 'power-stroke'
+  | 'lubrication'
+  | 'coolant'
+  | 'charging'
+  | 'clutch-open'
+  | 'clutch-close'
+  | 'drivetrain'
+  | 'gearbox-mesh'
+
+export type StarterPhase = 'engaging' | 'cranking' | 'disengaging' | 'retracted'
+export type ClutchPhase = 'engaged' | 'disengaging' | 'disengaged' | 'engaging'
+
+export type CameraFocus = {
+  target: readonly [number, number, number]
+  direction: readonly [number, number, number]
+  distance: number
+}
+
+export type GuideVisual = {
+  stepIndex: number
+  flow: DriveFlowKind
+  focusParts: readonly PartKind[]
+  revealParts?: readonly PartKind[]
+  starter: StarterPhase
+  clutch: ClutchPhase
+  axlesMoving: boolean
+  fanMoving: boolean
+  current?: 'start' | 'charge'
+  gear?: GearId
+  shiftFrom?: GearId
+  cameraFocus: CameraFocus
+  transitionFrom?: readonly [number, number, number]
+  transitionTo?: readonly [number, number, number]
+  transitionParts?: readonly PartKind[]
+}
+
+export type GuideMotion = {
+  visual?: GuideVisual
+  progress: number
+  transition: number
+  entering: boolean
+  gear?: GearId
+  shiftFrom?: GearId
+  shiftProgress?: number
+}
+
 export type SceneOptions = {
   mode: Mode
   opacity: number
@@ -30,9 +84,13 @@ export type SceneOptions = {
   oilHighlight?: boolean
   oilStage?: import('../engine/components/lubrication').OilStage | 'all'
   vehicleScope: boolean
+  systemFlows?: boolean
+  gear?: GearId
+  guideVisual?: GuideVisual
 }
 
 export function showsOil(options: SceneOptions) {
+  if (options.guideVisual) return options.guideVisual.flow === 'lubrication'
   const engineCut = options.mode === 'cutaway' && (!options.vehicleScope || options.vehicleView === 'overview')
   return engineCut || options.vehicleScope && options.vehicleView === 'lubrication' &&
     ['assembly', 'xray', 'cutaway'].includes(options.mode)

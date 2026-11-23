@@ -1,6 +1,11 @@
 import { specification } from '../specifications/b4d'
 
 export type Fuel = 'ethanol' | 'gasoline'
+export const defaultFuel: Fuel = 'gasoline'
+export const fuelLabels: Record<Fuel, string> = {
+  gasoline: 'Gasolina',
+  ethanol: 'Etanol',
+}
 const kilogramsForceToNewton = 9.80665
 const cvToWatts = 735.49875
 

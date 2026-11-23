@@ -52,18 +52,18 @@ export const dimensions = {
   crownAbovePin: pistonDimensions.compressionHeight + pistonDimensions.dome,
   camHeight: deck + mm(109),
   camSeparation: mm(71),
-  timingX: mm(166),
+  timingX: mm(-166),
 } as const
 export const rodAdjustment = { min: 120, max: 124.4, step: .1 } as const
 export const valveSeat = { height: deck + mm(6), sideOffset: mm(14.5), pairOffset: mm(14.7) } as const
 
 export const cylinderIds = [1, 2, 3] as const
 export type CylinderId = typeof cylinderIds[number]
-export const cylinderX = (id: CylinderId) => (2 - id) * dimensions.cylinderPitch
+export const cylinderX = (id: CylinderId) => (id - 2) * dimensions.cylinderPitch
 export const cylinderArea = Math.PI * (specification.bore / 2) ** 2
 export const sweptVolume = cylinderArea * specification.stroke
 export const clearanceVolume = sweptVolume / (specification.compressionRatio - 1)
 
 // The interface is positioned procedurally. The ring envelopes a nominal
 // 190 mm clutch disc. The ring and housing sizes are illustrative.
-export const flywheelMount = { x: mm(-179), bodyWidth: mm(17), ringRadius: mm(108) } as const
+export const flywheelMount = { x: mm(179), bodyWidth: mm(17), ringRadius: mm(108) } as const

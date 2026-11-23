@@ -27,6 +27,12 @@ export const connections = {
   fuelFilter:['Combustível da bomba','Combustível filtrado'], fuelLine:['Tanque e filtro','Flauta'], coldStart:['Gasolina auxiliar','Auxílio à partida a frio'],
   battery:['Energia química','Corrente para a partida'], starter:['Corrente da bateria','Torque na cremalheira do volante'],
   ecu:['Sinais de sensores','Comandos de injeção e ignição'], powerLines:['Fonte e retorno elétricos','Circuito dos consumidores'],
-  clutch:['Volante','Torque na entrada do câmbio'], transmission:['Torque da embreagem','Diferencial'], axle:['Diferencial','Roda dianteira'],
+  clutch:['Volante','Torque na entrada do câmbio'], transmission:['Torque da embreagem','Diferencial'],
+  inputShaft:['Disco da embreagem','Engrenagens motoras de 1ª a 5ª e ré'],
+  outputShaft:['Engrenagem travada pela luva','Pinhão do diferencial'],
+  synchro:['Garfo seletor','Travamento da marcha no eixo secundário'],
+  reverseIdler:['Pinhão da ré no primário','Inversão de giro no eixo secundário'],
+  differential:['Eixo secundário','Torque dividido aos semieixos'],
+  axle:['Diferencial','Roda dianteira'],
   exhaustPipe:['Saída do catalisador','Silenciosos'], resonator:['Pulsos dos gases','Atenuação de faixas de ruído'], muffler:['Escape intermediário','Gases na ponteira'],
 } satisfies Record<PartKind, [string, string]>

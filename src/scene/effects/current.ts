@@ -20,7 +20,7 @@ export function createCurrent(scene: T.Scene) {
     { charge:false, points:[motor, [motor[0], 0, motor[2]], ground], color:0x73d7ff },
     { charge:false, points:groundReturn, color:0x73d7ff },
     { charge:true, points:[...batteryCables.alternator].reverse(), color:0xffbe57 },
-    { charge:true, points:[positive, [-.46,.23,-.09], negative], color:0xffbe57 },
+    { charge:true, points:[positive, [.46,.23,-.09], negative], color:0xffbe57 },
     { charge:true, points:batteryCables.ground, color:0x73d7ff },
     { charge:true, points:[ground,[0,.025,-.10],generator], color:0x73d7ff },
   ]

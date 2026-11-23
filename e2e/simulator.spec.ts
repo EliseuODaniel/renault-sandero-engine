@@ -451,15 +451,18 @@ test('isola as três etapas do óleo com o motor em funcionamento', async ({ pag
 test('percorre os guias, repete uma etapa e segue o óleo até o mancal', async ({ page }) => {
   const guide = page.getByRole('region', { name: 'Aprender com o motor' })
   await guide.getByRole('button', { name: 'Ciclo de um cilindro' }).click()
+  await expect(guide.getByText('Etapa 1 de 9', { exact: true })).toBeVisible()
   for (let i = 0; i < 6; i++) await guide.getByRole('button', { name: 'Próximo' }).click()
   await expect(guide.getByText('Abertura do escape', { exact: true })).toBeVisible()
   await guide.getByRole('button', { name: 'Anterior' }).click()
   await guide.getByRole('button', { name: 'Repetir etapa' }).click()
   await expect(guide.getByText('Antes da abertura', { exact: true })).toBeVisible()
   await guide.getByRole('button', { name: 'Da partida ao movimento' }).click()
+  await expect(guide.getByText('Etapa 1 de 11', { exact: true })).toBeVisible()
   for (let i = 0; i < 10; i++) await guide.getByRole('button', { name: 'Próximo' }).click()
+  await expect(guide.getByText('Etapa 11 de 11', { exact: true })).toBeVisible()
   await expect(guide.getByText('Chegar às rodas', { exact: true })).toBeVisible()
-  await guide.getByRole('button', { name: 'Sair da demonstração' }).click()
+  await guide.getByRole('button', { name: 'Sair do guia' }).click()
   await page.getByLabel('Sistema do veículo').selectOption('lubrication')
   await page.getByRole('button', { name: 'Ver em funcionamento' }).click()
   await guide.getByRole('button', { name: 'Mancais e bronzinas' }).click()
@@ -486,4 +489,142 @@ test('mantém a centelha em movimento até avançar e atravessa o topo até a ex
   await next.click()
   await expect.poll(async () => Number(await dial.inputValue())).toBeLessThan(80)
   await expect(guide.getByText('Expansão', { exact: true })).toBeVisible()
+})
+
+test('anima as 11 etapas de Da partida ao movimento, padroniza controles e preserva celular', async ({ page }) => {
+  const guide = page.getByRole('region', { name: 'Aprender com o motor' })
+  const stage = page.getByTestId('stage')
+  const dial = page.getByRole('slider', { name: 'Ângulo manual' })
+
+  await guide.getByRole('button', { name: 'Da partida ao movimento' }).click()
+  await expect(guide.getByText('Etapa 1 de 11', { exact: true })).toBeVisible()
+  await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+
+  // Confirm panel sits outside the 3D stage (never covers the demonstrated part).
+  const stageBox = (await stage.boundingBox())!
+  const guideBox = (await guide.boundingBox())!
+  expect(guideBox.y).toBeGreaterThanOrEqual(stageBox.y + stageBox.height - 1)
+
+  // Step through intermediate steps and verify active motion on each sampled step.
+  for (const expectedStep of [1, 2, 5, 9, 11]) {
+    while (!(await guide.getByText(`Etapa ${expectedStep} de 11`, { exact: true }).isVisible())) {
+      await guide.getByRole('button', { name: 'Próximo' }).click()
+    }
+    const first = Number(await dial.inputValue())
+    await expect.poll(async () => Number(await dial.inputValue())).not.toBe(first)
+    await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+  }
+
+  // Test Repeat, Back to Start, and Exit from an intermediate step (Step 6).
+  for (let i = 0; i < 5; i++) await guide.getByRole('button', { name: 'Anterior' }).click()
+  await expect(guide.getByText('Etapa 6 de 11', { exact: true })).toBeVisible()
+  await guide.getByRole('button', { name: 'Repetir etapa' }).click()
+  await expect(guide.getByText('Etapa 6 de 11', { exact: true })).toBeVisible()
+  await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+
+  await guide.getByRole('button', { name: 'Voltar ao início' }).click()
+  await expect(guide.getByText('Etapa 1 de 11', { exact: true })).toBeVisible()
+  await expect(guide.getByText('Alimentar a partida', { exact: true })).toBeVisible()
+  const startAngle = Number(await dial.inputValue())
+  await expect.poll(async () => Number(await dial.inputValue())).not.toBe(startAngle)
+
+  await guide.getByRole('button', { name: 'Próximo' }).click()
+  await guide.getByRole('button', { name: 'Sair do guia' }).click()
+  await expect(guide.getByRole('button', { name: 'Ciclo de um cilindro' })).toBeVisible()
+  await expect(guide.getByRole('button', { name: 'Da partida ao movimento' })).toBeVisible()
+
+  // Verify standardized controls and non-overlapping layout at mobile width (390x844).
+  await page.setViewportSize({ width: 390, height: 844 })
+  await guide.getByRole('button', { name: 'Da partida ao movimento' }).click()
+  await expect(guide.getByText('Etapa 1 de 11', { exact: true })).toBeVisible()
+  await expect(guide.getByRole('button', { name: 'Próximo' })).toBeVisible()
+  await expect(guide.getByRole('button', { name: 'Repetir etapa' })).toBeVisible()
+  await expect(guide.getByRole('button', { name: 'Voltar ao início' })).toBeVisible()
+  await expect(guide.getByRole('button', { name: 'Sair do guia' })).toBeVisible()
+  await expect(page.getByLabel('Velocidade da animação')).toBeVisible()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+  const mobileStage = (await stage.boundingBox())!
+  const mobileGuide = (await guide.boundingBox())!
+  expect(mobileGuide.y).toBeGreaterThanOrEqual(mobileStage.y + mobileStage.height - 1)
+})
+
+test('exibe e alterna fluxos 3D de combustível e escapamento no modo Sistemas + Raio X', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: 'Raio X', exact: true }).click()
+  const flowsToggle = page.getByRole('button', { name: 'Fluxos 3D', exact: true })
+  await expect(flowsToggle).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('button', { name: 'Animar fluxos', exact: true }).click()
+  await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+  const canvas = page.getByLabel('Modelo tridimensional do motor Renault')
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('fuel')
+  const fuelWithFlows = await canvas.screenshot()
+  await flowsToggle.click()
+  await expect(flowsToggle).toHaveAttribute('aria-pressed', 'false')
+  expect(await canvas.screenshot()).not.toEqual(fuelWithFlows)
+  await flowsToggle.click()
+  await expect(flowsToggle).toHaveAttribute('aria-pressed', 'true')
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('exhaust')
+  const exhaustWithFlows = await canvas.screenshot()
+  await flowsToggle.click()
+  expect(await canvas.screenshot()).not.toEqual(exhaustWithFlows)
+})
+
+test('modela o câmbio JH3 com troca de marchas interativa e guia completo incluindo a diferença da ré', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: 'Raio X', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('drivetrain')
+  const gearbox = page.getByRole('region', { name: 'Câmbio manual JH3' })
+  await expect(gearbox).toBeVisible()
+  await expect(gearbox.getByText('1ª marcha', { exact: true })).toBeVisible()
+
+  await gearbox.getByRole('button', { name: /5ª/ }).click()
+  await expect(gearbox.getByText('5ª marcha (Sobremarcha)', { exact: true })).toBeVisible()
+
+  await gearbox.getByRole('button', { name: /N · Ponto morto/ }).click()
+  await expect(gearbox.getByText('Ponto morto (Neutro)', { exact: true })).toBeVisible()
+  await expect(gearbox.getByText('Desacoplada', { exact: true })).toBeVisible()
+
+  await gearbox.getByRole('button', { name: /Ré/ }).click()
+  await expect(gearbox.getByText('Marcha à ré', { exact: true })).toBeVisible()
+  await expect(gearbox.getByText(/Diferença da Ré:/)).toBeVisible()
+
+  await gearbox.getByRole('button', { name: 'Guia: Câmbio e marchas' }).click()
+  const guide = page.getByRole('region', { name: 'Aprender com o motor' })
+  await expect(guide.getByText('Etapa 1 de 8', { exact: true })).toBeVisible()
+  for (let i = 0; i < 7; i++) await guide.getByRole('button', { name: 'Próximo' }).click()
+  await expect(guide.getByText('Etapa 8 de 8', { exact: true })).toBeVisible()
+  await expect(guide.getByText('Marcha à ré · -3,55:1 (3ª engrenagem)', { exact: true })).toBeVisible()
+  await expect(guide.getByText(/3 engrenagens/)).toBeVisible()
+  await guide.getByRole('button', { name: 'Sair do guia' }).click()
+  await expect(gearbox).toBeVisible()
+})
+
+test('inicia com Gasolina como combustível padrão e conduz o storytelling por toda a navegação', async ({ page }) => {
+  await expect(page.getByTestId('telemetry-fuel')).toHaveText('Gasolina')
+  const story = page.getByRole('region', { name: 'Jornada narrativa do motor' })
+  await expect(story).toBeVisible()
+  await expect(story.getByText('Storytelling · Capítulo 1 de 8')).toBeVisible()
+  await expect(story.getByText('Gasolina · 79 cv')).toBeVisible()
+
+  // Confirm settings modal also opens with gasoline selected by default.
+  await page.getByRole('button', { name: 'Ajustes' }).click()
+  const settings = page.getByRole('dialog', { name: 'Ajustes' })
+  await expect(settings.getByLabel('Combustível')).toHaveValue('gasoline')
+  await settings.getByRole('button', { name: 'Fechar' }).click()
+
+  // Advance storytelling via "Próximo capítulo" and verify 3D scene synchronization.
+  const stage = page.getByTestId('stage')
+  await story.getByRole('button', { name: 'Próximo capítulo' }).click()
+  await expect(story.getByText('Storytelling · Capítulo 2 de 8')).toBeVisible()
+  await expect(stage).toHaveAttribute('data-scope', 'vehicle')
+  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('electrical')
+
+  // Jump directly to Chapter 7 (Câmbio e Ré) via chapter tab.
+  await story.getByRole('tab', { name: '7. Câmbio e Ré' }).click()
+  await expect(story.getByText('Storytelling · Capítulo 7 de 8')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('drivetrain')
+
+  // Manual navigation (switching to Injeção) automatically updates the storytelling chapter.
+  await page.getByRole('button', { name: 'Injeção', exact: true }).click()
+  await expect(story.getByText('Storytelling · Capítulo 3 de 8')).toBeVisible()
 })

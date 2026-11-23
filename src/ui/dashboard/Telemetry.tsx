@@ -3,7 +3,7 @@ import type { CSSProperties } from 'react'
 import { chamberPressure } from '../../engine/combustion/pressure'
 import type { EngineState } from '../../engine/kinematics/mechanism'
 import { specification, type CylinderId } from '../../engine/specifications/b4d'
-import { performanceAt, type Fuel } from '../../engine/telemetry/performance'
+import { fuelLabels, performanceAt, type Fuel } from '../../engine/telemetry/performance'
 import { strokes, type Timing } from '../../engine/timing/cycle'
 import { format } from '../controls/inputs'
 
@@ -43,6 +43,7 @@ export function Telemetry({ rpm, engine, angle, cylinder, onCylinder, onCharts, 
       </button>)}
     </section>
     <dl className="readouts">
+      <div><dt>Combustível</dt><dd data-testid="telemetry-fuel">{fuelLabels[fuel]}</dd></div>
       <div><dt>Virabrequim</dt><dd data-testid="telemetry-angle">{format(angle, 0)}°</dd></div>
       <div><dt>Avanço</dt><dd>{timing.advance}° APMS</dd></div>
       <div><dt>Ignições</dt><dd>{format(t.firingHz, 1)} Hz</dd></div>

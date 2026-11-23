@@ -30,8 +30,8 @@ export const vehicleSystems = {
   },
   drivetrain: {
     label: 'Transmissão',
-    route: 'Volante → embreagem → câmbio JH3 → diferencial → semieixos dianteiros',
-    parts: ['transmission', 'clutch', 'flywheel', 'axle', 'starter'],
+    route: 'Volante → embreagem → eixo primário → engrenagens e luvas → eixo secundário → diferencial → semieixos',
+    parts: ['transmission', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'flywheel', 'axle', 'starter'],
   },
   exhaust: {
     label: 'Escapamento',

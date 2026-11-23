@@ -59,12 +59,25 @@ it('encaixa a embreagem no volante e os dois semieixos no diferencial dianteiro'
   const clutch = partBounds(assembly, 'clutch')
   const flywheelPart = assembly.parts.find(part => part.info.kind === 'flywheel')!
   const flywheel = new T.Box3().setFromObject(flywheelPart.object.children[0])
-  expect(clutch.max.x).toBeCloseTo(flywheel.min.x, 6)
+  expect(clutch.min.x).toBeCloseTo(flywheel.max.x, 6)
   expect(clutch.max.y).toBeLessThan(flywheel.max.y)
   const gearbox = partBounds(assembly, 'transmission')
   for (const axle of ['axle-1', 'axle-2']) expect(gearbox.intersectsBox(partBounds(assembly, axle))).toBe(true)
   const coveredKinds = new Set(assembly.parts.map(part => part.info.kind))
   for (const system of Object.values(vehicleSystems)) {
     for (const kind of system.parts) expect(coveredKinds.has(kind), kind).toBe(true)
+  }
+})
+
+it('posiciona bateria, câmbio, filtro de ar e distribuição nos lados reais do Sandero 1.0 SCe 2018', () => {
+  const assembly = assembledVehicle()
+  const centerX = (id: string) => partBounds(assembly, id).getCenter(new T.Vector3()).x
+  // Looking from the front bumper (+Z -> -Z), +X is the viewer's right (driver side)
+  // and -X is the viewer's left (passenger side).
+  for (const driverSide of ['battery', 'ecu', 'transmission', 'clutch', 'flywheel', 'starter', 'airbox', 'airfilter', 'throttle', 'thermostat', 'muffler']) {
+    expect(centerX(driverSide), `${driverSide} à direita (+X, lado do motorista)`).toBeGreaterThan(0)
+  }
+  for (const passengerSide of ['chain', 'timingcover', 'belt', 'alternator', 'water', 'oilpump', 'expansionTank', 'coldStart', 'piston-1']) {
+    expect(centerX(passengerSide), `${passengerSide} à esquerda (-X, lado do passageiro)`).toBeLessThan(0)
   }
 })

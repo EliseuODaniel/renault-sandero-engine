@@ -8,8 +8,8 @@ import type { Assembly } from './assembly'
 export function buildExterior(a: Assembly) {
   const m = a.material
   const intake = a.add('manifold', { exterior: true, section: 'hide', offset: [0, .031, .135] })
-  box(intake, .292, .056, .055, m.plastic, -.008, .092, .129, .014)
-  box(intake, .273, .005, .056, m.rubber, -.008, .090, .129)
+  box(intake, .292, .056, .055, m.plastic, .008, .092, .129, .014)
+  box(intake, .273, .005, .056, m.rubber, .008, .090, .129)
   for (const id of cylinderIds) {
     const x = cylinderX(id)
     tube(intake, intakeRunner(id), .019, m.plastic)
@@ -17,15 +17,15 @@ export function buildExterior(a: Assembly) {
     for (const side of [-1, 1]) bolt(intake, m.milled, x + side * .020, .221, .074, 'z', .0036)
   }
   for (let i = 0; i < 13; i++) box(intake, .003, .021, .009, m.plastic, -.131 + .019 * i, .096, .157, .001)
-  print('140034183R', .078, .012, intake, -.052, .105, .163, 'front', '#868b8c')
+  print('140034183R', .078, .012, intake, .052, .105, .163, 'front', '#868b8c')
 
-  const throttle = a.add('throttle', { exterior: true, section: 'hide', offset: [-.074, 0, .146] })
-  cylinder(throttle, .025, .017, m.cast, -.157, .110, .129, 'x')
-  sleeve(throttle, .0225, .017, .033, m.milled, -.178, .110, .129, 'x')
-  sleeve(throttle, .024, .018, .003, m.iron, -.195, .110, .129, 'x')
-  cylinder(throttle, .0168, .0014, m.heat, -.182, .110, .129, 'x').rotateX(.6)
-  cylinder(throttle, .0021, .035, m.polish, -.182, .110, .129, 'y')
-  box(throttle, .030, .024, .022, m.plastic, -.164, .108, .098, .004)
+  const throttle = a.add('throttle', { exterior: true, section: 'hide', offset: [.074, 0, .146] })
+  cylinder(throttle, .025, .017, m.cast, .157, .110, .129, 'x')
+  sleeve(throttle, .0225, .017, .033, m.milled, .178, .110, .129, 'x')
+  sleeve(throttle, .024, .018, .003, m.iron, .195, .110, .129, 'x')
+  cylinder(throttle, .0168, .0014, m.heat, .182, .110, .129, 'x').rotateX(.6)
+  cylinder(throttle, .0021, .035, m.polish, .182, .110, .129, 'y')
+  box(throttle, .030, .024, .022, m.plastic, .164, .108, .098, .004)
 
   const rail = a.add('rail', { exterior: true, section: 'hide', offset: [0, .047, .103] })
   const rack = injectorLine(2).inlet
@@ -52,7 +52,7 @@ export function buildExterior(a: Assembly) {
   }
   const exhaust = a.add('exhaustmanifold', { exterior: true, section: 'clip', offset: [0, .062, 0] })
   const { x: ex, y: ey, z: ez } = exhaustOutlet
-  box(exhaust, .263, .041, .049, m.cast, -.002, deck + .024, -.045, .008)
+  box(exhaust, .263, .041, .049, m.cast, .002, deck + .024, -.045, .008)
   for (const id of cylinderIds) for (const pair of [-1, 1] as const) {
     tube(exhaust, exhaustPort(id, pair).slice(2), .0095, m.cast, 20)
   }
@@ -75,20 +75,20 @@ export function buildExterior(a: Assembly) {
   for (const drop of [.031, .047, .063, .079, .095]) {
     box(catalyst, .068, .0035, .007, m.milled, ex, ey - drop, ez - .114)
   }
-  cylinder(catalyst, .0055, .014, m.polish, ex + .016, ey - .017, ez - .039, 'y', 6)
-  tube(catalyst, [[ex + .016, ey - .011, ez - .039], [.024, ey + .025, ez - .058], [.071, ey + .037, ez - .034]],
+  cylinder(catalyst, .0055, .014, m.polish, ex - .016, ey - .017, ez - .039, 'y', 6)
+  tube(catalyst, [[ex - .016, ey - .011, ez - .039], [-.024, ey + .025, ez - .058], [-.071, ey + .037, ez - .034]],
     .0025, m.rubber, 18)
-  const filter = a.add('oilfilter', { exterior: true, section: 'solid', offset: [-.013, -.042, -.087] })
-  cylinder(filter, .027, .053, m.iron, -.101, -.031, -.076, 'z', 28, .025)
-  sleeve(filter, .028, .022, .0055, m.milled, -.101, -.031, -.049, 'z')
+  const filter = a.add('oilfilter', { exterior: true, section: 'solid', offset: [.013, -.042, -.087] })
+  cylinder(filter, .027, .053, m.iron, .101, -.031, -.076, 'z', 28, .025)
+  sleeve(filter, .028, .022, .0055, m.milled, .101, -.031, -.049, 'z')
   for (let i = 0; i < 12; i++) {
     const theta = Math.PI * i / 6
-    const tooth = box(filter, .006, .004, .009, m.forged, -.101 + .025 * Math.cos(theta), -.031 + .025 * Math.sin(theta), -.099)
+    const tooth = box(filter, .006, .004, .009, m.forged, .101 + .025 * Math.cos(theta), -.031 + .025 * Math.sin(theta), -.099)
     tooth.rotation.z = theta
   }
 
-  const cooler = a.add('oilcooler', { exterior: true, section: 'solid', offset: [-.051, 0, -.108] })
-  const cx = -.097, cy = .047, cz = -.088
+  const cooler = a.add('oilcooler', { exterior: true, section: 'solid', offset: [.051, 0, -.108] })
+  const cx = .097, cy = .047, cz = -.088
   box(cooler, .063, .067, .016, m.cast, cx, cy, cz + .011, .0038)
   for (let fin = 0; fin < 10; fin++) {
     box(cooler, .059, .064, .0025, fin % 2 ? m.milled : m.cast, cx, cy, cz - fin * .0028, .0021)
@@ -99,31 +99,31 @@ export function buildExterior(a: Assembly) {
   }
 
   const rotor = new T.Group()
-  const alternator = a.add('alternator', { exterior: true, section: 'solid', offset: [.108, -.039, -.031],
+  const alternator = a.add('alternator', { exterior: true, section: 'solid', offset: [-.108, -.039, -.031],
     pose: (_, state) => { rotor.rotation.x = degrees(state.angle) * .038 / .023 } })
   const ay = .031, az = -.111
-  rotor.position.set(.199, ay, az)
+  rotor.position.set(-.199, ay, az)
   alternator.add(rotor)
-  cylinder(rotor, .012, .060, m.polish, -.006, 0, 0, 'x')
+  cylinder(rotor, .012, .060, m.polish, .006, 0, 0, 'x')
   for (let i = 0; i < 7; i++) {
     const theta = i * Math.PI * 2 / 7
-    box(rotor, .0045, .009, .009, m.forged, .010, .020 * Math.sin(theta), .020 * Math.cos(theta)).rotation.x = -theta
+    box(rotor, .0045, .009, .009, m.forged, -.010, .020 * Math.sin(theta), .020 * Math.cos(theta)).rotation.x = -theta
   }
-  cylinder(alternator, .042, .039, m.forged, .182, ay, az, 'x', 32)
-  cylinder(alternator, .033, .048, m.copper, .175, ay, az, 'x', 32)
-  for (const end of [.152, .204]) sleeve(alternator, .044, .027, .010, m.cast, end, ay, az, 'x')
+  cylinder(alternator, .042, .039, m.forged, -.182, ay, az, 'x', 32)
+  cylinder(alternator, .033, .048, m.copper, -.175, ay, az, 'x', 32)
+  for (const end of [-.152, -.204]) sleeve(alternator, .044, .027, .010, m.cast, end, ay, az, 'x')
   for (let i = 0; i < 15; i++) {
     const theta = i / 15 * Math.PI * 2
-    box(alternator, .051, .008, .010, m.cast, .177, ay + .036 * Math.sin(theta), az + .036 * Math.cos(theta)).rotation.x = -theta
+    box(alternator, .051, .008, .010, m.cast, -.177, ay + .036 * Math.sin(theta), az + .036 * Math.cos(theta)).rotation.x = -theta
   }
-  sleeve(alternator, .028, .012, .013, m.milled, .207, ay, az, 'x')
-  box(alternator, .023, .017, .037, m.cast, .183, -.008, -.077, .004)
-  box(alternator, .026, .023, .021, m.plastic, .157, .048, -.143, .005)
-  bolt(alternator, m.forged, .202, -.009, -.077, 'x', .0062)
+  sleeve(alternator, .028, .012, .013, m.milled, -.207, ay, az, 'x')
+  box(alternator, .023, .017, .037, m.cast, -.183, -.008, -.077, .004)
+  box(alternator, .026, .023, .021, m.plastic, -.157, .048, -.143, .005)
+  bolt(alternator, m.forged, -.202, -.009, -.077, 'x', .0062)
 
   const impeller = new T.Group()
-  impeller.position.set(.160, .110, -.079)
-  const pump = a.add('water', { exterior: true, section: 'solid', offset: [.096, .035, -.062],
+  impeller.position.set(-.160, .110, -.079)
+  const pump = a.add('water', { exterior: true, section: 'solid', offset: [-.096, .035, -.062],
     pose: (_, state) => { impeller.rotation.x = degrees(state.angle) * .038 / .027 } })
   pump.add(impeller)
   cylinder(impeller, .015, .009, m.milled, 0, 0, 0, 'x')
@@ -131,32 +131,32 @@ export function buildExterior(a: Assembly) {
     const theta = i * Math.PI / 3
     box(impeller, .009, .015, .004, m.forged, 0, .017 * Math.sin(theta), .017 * Math.cos(theta)).rotation.x = -theta + 1.04
   }
-  cylinder(pump, .033, .025, m.cast, .185, .110, -.079, 'x', 32, .034)
-  sleeve(pump, .028, .014, .022, m.milled, .203, .110, -.079, 'x')
-  tube(pump, [[.181, .130, -.078], [.164, .145, -.090], [.124, .155, -.089]], .013, m.cast)
-  for (const [y, z] of [[.138, -.077], [.105, -.111], [.086, -.063]]) bolt(pump, m.polish, .205, y, z, 'x', .0045)
+  cylinder(pump, .033, .025, m.cast, -.185, .110, -.079, 'x', 32, .034)
+  sleeve(pump, .028, .014, .022, m.milled, -.203, .110, -.079, 'x')
+  tube(pump, [[-.181, .130, -.078], [-.164, .145, -.090], [-.124, .155, -.089]], .013, m.cast)
+  for (const [y, z] of [[.138, -.077], [.105, -.111], [.086, -.063]]) bolt(pump, m.polish, -.205, y, z, 'x', .0045)
 
-  const hose = a.add('hoses', { exterior: true, section: 'hide', offset: [-.052, .062, -.103] })
-  tube(hose, [[.125, .155, -.088], [.09, .149, -.125], [.058, .194, -.156], [-.062, .219, -.14], [-.151, .225, -.105]], .0105, m.rubber)
-  tube(hose, [[-.151, .225, -.111], [-.173, .24, -.07], [-.166, .286, -.037], [-.119, .291, -.037]], .0095, m.rubber)
-  tube(hose, [[-.115, .093, -.098], [-.131, .120, -.106], [-.103, .154, -.126],
-    [-.062, .219, -.140]], .0062, m.rubber)
-  tube(hose, [[-.079, .093, -.098], [-.059, .124, -.113], [-.018, .152, -.127],
-    [.09, .149, -.125]], .0062, m.rubber)
-  sleeve(hose, .012, .010, .005, m.milled, .117, .154, -.093, 'x')
+  const hose = a.add('hoses', { exterior: true, section: 'hide', offset: [.052, .062, -.103] })
+  tube(hose, [[-.125, .155, -.088], [-.09, .149, -.125], [-.058, .194, -.156], [.062, .219, -.14], [.151, .225, -.105]], .0105, m.rubber)
+  tube(hose, [[.151, .225, -.111], [.173, .24, -.07], [.166, .286, -.037], [.119, .291, -.037]], .0095, m.rubber)
+  tube(hose, [[.115, .093, -.098], [.131, .120, -.106], [.103, .154, -.126],
+    [.062, .219, -.140]], .0062, m.rubber)
+  tube(hose, [[.079, .093, -.098], [.059, .124, -.113], [.018, .152, -.127],
+    [-.09, .149, -.125]], .0062, m.rubber)
+  sleeve(hose, .012, .010, .005, m.milled, -.117, .154, -.093, 'x')
 
   const sensors = a.add('sensor', { exterior: true, section: 'hide', offset: [0, .061, -.076] })
-  for (const [x, y, z] of [[-.128, .225, -.054], [.136, .250, -.058], [-.144, -.006, -.039]]) {
+  for (const [x, y, z] of [[.128, .225, -.054], [-.136, .250, -.058], [.144, -.006, -.039]]) {
     cylinder(sensors, .0075, .012, m.milled, x, y, z, 'y', 6)
     box(sensors, .017, .011, .015, m.plastic, x, y + .010, z, .0037)
   }
   const wiring = a.add('connector', { exterior: true, section: 'hide', offset: [0, .154, -.037] })
   wiring.position.y = dimensions.camHeight - .261
-  tube(wiring, [[-.152, .298, -.042], [-.111, .311, -.050], [0, .311, -.050], [.084, .311, -.054], [.154, .285, -.066]], .0045, m.rubber)
+  tube(wiring, [[.152, .298, -.042], [.111, .311, -.050], [0, .311, -.050], [-.084, .311, -.054], [-.154, .285, -.066]], .0045, m.rubber)
   for (const id of cylinderIds) {
     const x = cylinderX(id)
-    tube(wiring, [[x, .311, -.050], [x + .014, .313, -.031], [x + .015, .309, -.016]], .0024, m.rubber, 16)
-    box(wiring, .015, .008, .012, m.plastic, x + .015, .310, -.015)
-    box(wiring, .006, .002, .005, m.seal, x + .015, .314, -.019, .0006)
+    tube(wiring, [[x, .311, -.050], [x - .014, .313, -.031], [x - .015, .309, -.016]], .0024, m.rubber, 16)
+    box(wiring, .015, .008, .012, m.plastic, x - .015, .310, -.015)
+    box(wiring, .006, .002, .005, m.seal, x - .015, .314, -.019, .0006)
   }
 }

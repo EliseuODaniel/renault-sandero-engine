@@ -72,7 +72,7 @@ export function buildLower(a: Assembly) {
   }
   box(sump, .273, .012, .118, m.cast, 0, -.116, 0, .005)
   for (const x of [-.11, -.077, -.042, 0, .042, .077, .11]) box(sump, .01, .012, .107, m.cast, x, -.111)
-  bolt(sump, m.polish, -.095, -.102, .066, 'z', .009)
+  bolt(sump, m.polish, .095, -.102, .066, 'z', .009)
 
   const bearings = a.add('bearings', { offset: [0, -.052, 0] })
   for (const x of journals) {
@@ -86,8 +86,8 @@ export function buildLower(a: Assembly) {
 
   const crank = a.add('crank', { offset: [0, -.105, 0], pose: (part, s) => { part.rotation.x = degrees(s.angle) } })
   for (const x of journals) cylinder(crank, mainRadius, .023, m.polish, x, 0, 0, 'x')
-  cylinder(crank, .018, .050, m.forged, -.167, 0, 0, 'x')
-  cylinder(crank, .016, .062, m.forged, .164, 0, 0, 'x')
+  cylinder(crank, .018, .050, m.forged, .167, 0, 0, 'x')
+  cylinder(crank, .016, .062, m.forged, -.164, 0, 0, 'x')
   for (const id of cylinderIds) {
     const x = cylinderX(id)
     const throwGroup = new T.Group()
@@ -176,17 +176,17 @@ export function buildLower(a: Assembly) {
     for (const z of [-.019, .019]) bolt(rod, m.milled, 0, -.010, z, 'y', .0042)
   }
 
-  const flywheel = a.add('flywheel', { offset: [-.101, 0, 0], pose: (part, state) => {
+  const flywheel = a.add('flywheel', { offset: [.101, 0, 0], pose: (part, state) => {
     part.position.x = flywheelMount.x
     part.rotation.x = degrees(state.angle)
   } })
   cylinder(flywheel, .104, flywheelMount.bodyWidth, m.iron, 0, 0, 0, 'x')
-  sleeve(flywheel, flywheelMount.ringRadius, .100, .015, m.milled, -.006, 0, 0, 'x')
-  sleeve(flywheel, .067, .051, .005, m.forged, .01, 0, 0, 'x')
-  cylinder(flywheel, .037, .027, m.cast, .004, 0, 0, 'x')
+  sleeve(flywheel, flywheelMount.ringRadius, .100, .015, m.milled, .006, 0, 0, 'x')
+  sleeve(flywheel, .067, .051, .005, m.forged, -.01, 0, 0, 'x')
+  cylinder(flywheel, .037, .027, m.cast, -.004, 0, 0, 'x')
   teeth(flywheel, flywheelMount.ringRadius, 96, .017, m.forged)
   for (let i = 0; i < 8; i++) {
     const theta = i * Math.PI / 4
-    bolt(flywheel, m.milled, .019, .028 * Math.cos(theta), .028 * Math.sin(theta), 'x')
+    bolt(flywheel, m.milled, -.019, .028 * Math.cos(theta), .028 * Math.sin(theta), 'x')
   }
 }

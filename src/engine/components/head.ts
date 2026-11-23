@@ -34,7 +34,7 @@ export function buildHead(a: Assembly) {
     box(head, .297, .031 + coverShift, .010, m.cast, 0, .256 + coverShift / 2, side * .066, .0025)
     box(head, .291, .004, .012, m.milled, 0, .2695 + coverShift, side * .068)
   }
-  box(head, .012, .031 + coverShift, .117, m.cast, -.144, .256 + coverShift / 2, 0, .0037)
+  box(head, .012, .031 + coverShift, .117, m.cast, .144, .256 + coverShift / 2, 0, .0037)
   box(head, .296, .027, .020, m.cast, 0, .229, -.058, .004)
   box(head, .296, .027, .020, m.cast, 0, .229, .058, .004)
   for (const x of [-.142, -.0455, .0455, .142]) {
@@ -56,24 +56,24 @@ export function buildHead(a: Assembly) {
   cover.position.y = coverShift
   housing(cover, borePlate(.315, .151, .020, .010), .010, m.rubber, 0, .272, 0, .0034)
   housing(cover, borePlate(.300, .135, .023, .010), .015, m.plastic, 0, .283, 0, .006)
-  box(cover, .136, .006, .044, m.plastic, -.023, .301, -.032, .004)
-  print('RENAULT   ·   1.0 SCe', .122, .025, cover, -.023, .3042, -.032, 'top')
-  box(cover, .129, .017, .0058, m.plastic, -.036, .289, .067, .0013)
-  print('RENAULT  1.0 SCe', .113, .010, cover, -.036, .289, .0702, 'front', '#a7adb2')
+  box(cover, .136, .006, .044, m.plastic, .023, .301, -.032, .004)
+  print('RENAULT   ·   1.0 SCe', .122, .025, cover, .023, .3042, -.032, 'top')
+  box(cover, .129, .017, .0058, m.plastic, .036, .289, .067, .0013)
+  print('RENAULT  1.0 SCe', .113, .010, cover, .036, .289, .0702, 'front', '#a7adb2')
   for (const id of cylinderIds) {
     const x = cylinderX(id)
     for (const z of [-.061, .061]) {
-      cylinder(cover, .010, .013, m.plastic, x + .018, .289, z, 'y', 20)
-      bolt(cover, m.milled, x + .018, .296, z, 'y', .0044)
+      cylinder(cover, .010, .013, m.plastic, x - .018, .289, z, 'y', 20)
+      bolt(cover, m.milled, x - .018, .296, z, 'y', .0044)
     }
   }
-  for (const x of [-.135, -.119, -.102, .071, .087, .103, .119, .135]) {
+  for (const x of [-.135, -.119, -.103, -.087, -.071, .102, .119, .135]) {
     box(cover, .0044, .006, .088, m.plastic, x, .299, 0, .0014)
   }
-  cylinder(cover, .016, .017, m.plastic, .119, .304, -.020)
-  cylinder(cover, .018, .010, m.cap, .119, .316, -.020, 'y', 20)
-  box(cover, .027, .006, .007, m.cap, .119, .323, -.020)
-  print('OIL', .023, .009, cover, .119, .3211, -.010, 'top', '#443114')
+  cylinder(cover, .016, .017, m.plastic, -.119, .304, -.020)
+  cylinder(cover, .018, .010, m.cap, -.119, .316, -.020, 'y', 20)
+  box(cover, .027, .006, .007, m.cap, -.119, .323, -.020)
+  print('OIL', .023, .009, cover, -.119, .3211, -.010, 'top', '#443114')
 
   for (const side of ['intake', 'exhaust'] as const) {
     const intake = side === 'intake'
@@ -160,9 +160,9 @@ export function buildHead(a: Assembly) {
     const coil = a.add('coil', { index: id, exterior: true, section: 'hide', offset: [0, .137, 0] })
     coil.position.y = coverShift
     cylinder(coil, .0069, .074, m.rubber, x, .270, 0, 'y', 20)
-    box(coil, .028, .012, .022, m.plastic, x + .003, .307, 0, .004)
-    box(coil, .013, .008, .015, m.plastic, x + .017, .306, -.009)
-    bolt(coil, m.milled, x - .011, .313, 0, 'y', .0038)
+    box(coil, .028, .012, .022, m.plastic, x - .003, .307, 0, .004)
+    box(coil, .013, .008, .015, m.plastic, x - .017, .306, -.009)
+    bolt(coil, m.milled, x + .011, .313, 0, 'y', .0038)
   }
   return (timing: Timing) => {
     if (timing.lift === profileTiming.lift && timing.duration === profileTiming.duration) return

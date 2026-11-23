@@ -1,10 +1,10 @@
 import { cylinderX, deck, valveSeat, type CylinderId } from '../specifications/b4d'
 
-export const exhaustOutlet = { x: -.009, y: deck + .024, z: -.071 }
+export const exhaustOutlet = { x: .009, y: deck + .024, z: -.071 }
 
 export function intakeRunner(id: CylinderId) {
   const x = cylinderX(id)
-  return [[x - .019, .095, .137], [x - .017, .107, .151], [x - .007, .172, .151],
+  return [[x + .019, .095, .137], [x + .017, .107, .151], [x + .007, .172, .151],
     [x, .218, .112], [x, .221, .059]]
 }
 
