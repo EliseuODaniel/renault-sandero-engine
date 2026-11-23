@@ -7,6 +7,7 @@ export const modes = [
   { id: 'exploded', label: 'Vista explodida', detail: 'Eixos de montagem' },
   { id: 'combustion', label: 'Combustão', detail: 'Centelha e frente de chama' },
   { id: 'injection', label: 'Injeção', detail: 'Pulverização no duto' },
+  { id: 'flow', label: 'Fluxo', detail: 'Do injetor à ponteira' },
   { id: 'isolated', label: 'Isolar peça', detail: 'Inspeção individual' },
 ] as const
 export type Mode = typeof modes[number]['id']
@@ -25,5 +26,14 @@ export type SceneOptions = {
   camera: CameraView
   cameraRevision: number
   vehicleView: VehicleView
+  teaching?: boolean
+  oilHighlight?: boolean
+  oilStage?: import('../engine/components/lubrication').OilStage | 'all'
   vehicleScope: boolean
+}
+
+export function showsOil(options: SceneOptions) {
+  const engineCut = options.mode === 'cutaway' && (!options.vehicleScope || options.vehicleView === 'overview')
+  return engineCut || options.vehicleScope && options.vehicleView === 'lubrication' &&
+    ['assembly', 'xray', 'cutaway'].includes(options.mode)
 }

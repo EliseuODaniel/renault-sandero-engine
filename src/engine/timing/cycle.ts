@@ -99,6 +99,12 @@ export function ignitionEvents(from: number, to: number, advance: number) {
   return cylinderEvents(from, to, -advance)
 }
 
+// The teaching model uses smoothstep heat release. Its steepest rise is
+// halfway through the burn, a proxy for the structural sound excitation.
+export function combustionEvents(from: number, to: number, timing: Timing) {
+  return cylinderEvents(from, to, burnDuration / 2 - timing.advance)
+}
+
 export function exhaustEvents(from: number, to: number, timing: Timing) {
   return cylinderEvents(from, to, valveWindow('exhaust', timing).open)
 }

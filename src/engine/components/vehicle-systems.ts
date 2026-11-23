@@ -3,6 +3,11 @@ import type { PartKind } from './catalog'
 type System = { label: string, route: string, parts: readonly PartKind[] }
 
 export const vehicleSystems = {
+  lubrication: {
+    label: 'Lubrificação',
+    route: 'Cárter → pescador → bomba → filtragem e troca de calor → mancais, comandos e corrente → cárter',
+    parts: ['sump', 'oilpump', 'oilregulator', 'oilfilter', 'oilcooler', 'bearings', 'crank', 'intakecam', 'exhaustcam', 'chainjet', 'chain'],
+  },
   cooling: {
     label: 'Arrefecimento',
     route: 'Cabeçote → válvula termostática → radiador → bomba de água',

@@ -45,7 +45,7 @@ export function makeCamera(canvas: HTMLCanvasElement) {
     camera, controls,
     navigate(mode: Navigation) {
       free = mode === 'walk'
-      controls.enabled = !free
+      controls.maxPolarAngle = free ? Math.PI : Math.PI * .92
     },
     look(yaw: number, pitch: number) {
       cancel()
@@ -93,7 +93,7 @@ export function makeCamera(canvas: HTMLCanvasElement) {
     },
     update(dt: number) {
       if (!transitioning) {
-        if (!free) controls.update()
+        controls.update()
         return
       }
       const t = 1 - Math.exp(-dt * 7)

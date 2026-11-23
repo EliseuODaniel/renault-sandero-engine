@@ -114,13 +114,13 @@ export function createFuelSpray(scene: T.Scene) {
 
   return {
     update(state: EngineState, timing: Timing, options: SceneOptions, pixelRatio: number) {
-      const inspection = options.mode === 'injection'
+      const inspection = options.mode === 'injection' || options.mode === 'flow'
       const visible = inspection || options.mode === 'xray' || options.mode === 'cutaway'
       const window = injectionWindow(timing)
       for (const [index, jet] of jets.entries()) {
         const cylinder = state.cylinders[index]
         const selected = options.cylinder === cylinder.id
-        const energy = visible ? injectionPulse(cylinder.phase, timing) : 0
+        const energy = visible && (options.mode !== 'flow' || selected) ? injectionPulse(cylinder.phase, timing) : 0
         const count = Math.ceil(dropletsPerJet * (inspection ? Math.max(.55, options.particles) : options.particles))
         for (const guide of jet.guides) guide.visible = inspection && selected
         jet.light.intensity = inspection ? energy * .025 : 0

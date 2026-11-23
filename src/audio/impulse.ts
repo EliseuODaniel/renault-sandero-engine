@@ -13,6 +13,20 @@ export function noiseGenerator(seed: number) {
   }
 }
 
+// Short, damped block vibration. Frequencies are illustrative and the
+// resonances stay fixed as rpm changes the repetition rate.
+export function blockPulse(sampleRate: number) {
+  const wave = new Float32Array(Math.ceil(.028 * sampleRate))
+  for (let i = 0; i < wave.length; i++) {
+    const t = i / sampleRate
+    const phase = 2 * Math.PI * t
+    const attack = 1 - Math.exp(-t / .0008)
+    wave[i] = attack * Math.exp(-t / .0036) *
+      (.65 * Math.sin(390 * phase) + .35 * Math.sin(910 * phase))
+  }
+  return wave
+}
+
 // Shape of one blowdown pulse. Slow motion spaces the pulses out while
 // retaining their short transients so each valve opening remains audible.
 export function exhaustPulse(id: CylinderId) {

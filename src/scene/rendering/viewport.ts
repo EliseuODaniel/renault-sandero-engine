@@ -14,16 +14,20 @@ import { buildVehicle } from '../../engine/components/vehicle'
 import { vehicleSystems, type VehicleView } from '../../engine/components/vehicle-systems'
 import { clearShapeCache } from '../../engine/geometry/shapes'
 import type { EngineState } from '../../engine/kinematics/mechanism'
-import { cylinderX, deck } from '../../engine/specifications/b4d'
+import type { SoundCue } from '../../audio/synth'
+import { cylinderX, deck, valveSeat } from '../../engine/specifications/b4d'
 import type { Timing } from '../../engine/timing/cycle'
 import { addStudio } from '../lighting/studio'
 import { createFuelSpray } from '../effects/fuel'
+import { createCurrent } from '../effects/current'
+import { createLubrication } from '../effects/lubrication'
 import { createGases } from '../effects/gases'
 import { makeCamera } from '../camera/orbit'
-import { defaultNavigation, type Navigation, type SceneOptions } from '../view'
+import { showsOil, defaultNavigation, type Navigation, type SceneOptions } from '../view'
 
 type Frame = { state: EngineState, timing: Timing, options: SceneOptions }
 type Callbacks = {
+  soundCues: () => SoundCue[]
   frame: () => Frame
   parts: (parts: PartInfo[]) => void
   select: (id: string) => void
@@ -40,6 +44,13 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   renderer.shadowMap.enabled = true
   renderer.shadowMap.autoUpdate = false
   renderer.shadowMap.type = T.PCFShadowMap
+  const marker = document.createElement('div')
+  marker.className = 'flow-sound-marker'
+  marker.hidden = true
+  const caption = document.createElement('span')
+  marker.append(caption)
+  labelLayer.append(marker)
+  const anchor = new T.Vector3()
   const canvas = renderer.domElement
   canvas.tabIndex = 0
   canvas.setAttribute('aria-label', 'Modelo tridimensional do motor Renault')
@@ -65,7 +76,6 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const navigate = (mode: Navigation) => {
     held.clear()
     clearHover()
-    if (mode !== 'walk' && document.pointerLockElement === canvas) document.exitPointerLock()
     navigation = mode
     rig.navigate(mode)
     canvas.dataset.navigation = mode
@@ -104,6 +114,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   buildVehicle(engine)
   scene.add(engine.root)
   const gases = createGases(scene)
+  const currentFlow = createCurrent(scene)
+  const oil = createLubrication(scene)
   const fuel = createFuelSpray(scene)
   const inspectable = engine.parts.filter(p => p.section !== 'cap' || p.info.kind === 'chamber')
   callbacks.parts(inspectable.map(p => p.info))
@@ -168,7 +180,6 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   let hovered: T.Mesh | undefined
   let previous: SceneOptions | undefined
   let pointerDown: [number, number] | undefined
-  let looking: { id: number, x: number, y: number } | undefined
   let dragging = false
   function pick(event: MouseEvent) {
     const rect = canvas.getBoundingClientRect()
@@ -191,18 +202,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     canvas.style.cursor = ''
   }
   function pointerMove(event: PointerEvent) {
-    if (document.pointerLockElement === canvas) {
-      look(-event.movementX * .0045, -event.movementY * .0045)
-      return
-    }
     if (pointerDown && Math.hypot(event.clientX - pointerDown[0], event.clientY - pointerDown[1]) > 5) dragging = true
-    if (looking?.id === event.pointerId) {
-      look((looking.x - event.clientX) * .0045, (looking.y - event.clientY) * .0045)
-      looking.x = event.clientX
-      looking.y = event.clientY
-      return
-    }
-    if (navigation === 'walk' || event.pointerType !== 'mouse' || dragging) return
+    if (event.pointerType !== 'mouse' || dragging || event.buttons) return
     const mesh = pick(event)
     if (!mesh) { clearHover(); return }
     needsRender = true
@@ -216,13 +217,9 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   function start(event: PointerEvent) {
     if (event.button !== 0 || !event.isPrimary) return
     canvas.focus({ preventScroll: true })
-    if (document.pointerLockElement === canvas) return
     pointerDown = [event.clientX, event.clientY]
     dragging = false
-    if (navigation === 'walk') {
-      looking = { id: event.pointerId, x: event.clientX, y: event.clientY }
-      canvas.setPointerCapture(event.pointerId)
-    }
+
   }
   function finish(event: PointerEvent) {
     if (!event.isPrimary) return
@@ -234,11 +231,10 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       }
     }
     pointerDown = undefined
-    looking = undefined
     dragging = false
   }
   function cancelPointer() {
-    looking = pointerDown = undefined
+    pointerDown = undefined
     dragging = false
   }
   function focusPart(part: Part | undefined) {
@@ -248,14 +244,6 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   }
   function doubleClick(event: MouseEvent) {
     focusPart(pick(event)?.userData.owner as Part | undefined)
-  }
-  async function lockMouse() {
-    canvas.focus({ preventScroll: true })
-    try {
-      await canvas.requestPointerLock?.()
-    } catch {
-      // Drag-to-look remains available when the browser denies pointer lock.
-    }
   }
   canvas.addEventListener('pointermove', pointerMove)
   canvas.addEventListener('pointerleave', clearHover)
@@ -301,6 +289,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const systemParts = (view: VehicleView): readonly PartKind[] | undefined =>
     view === 'overview' ? undefined : vehicleSystems[view].parts
   function applyOptions(options: SceneOptions) {
+    const highlightOil = options.oilHighlight && showsOil(options)
     clearHover()
     visibleMeshes.length = 0
     const injection = options.mode === 'injection'
@@ -317,7 +306,12 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       const reveal = vehicle && (info.kind === 'airbox' && options.selected === 'airfilter'
         || info.kind === 'fuelTank' && options.selected === 'fuelPump'
         || info.kind === 'transmission' && (options.selected === 'clutch' || options.selected === 'flywheel'))
-      root.visible = options.mode === 'isolated' ? isolated
+      root.visible = options.mode === 'flow' ? (
+        info.index === options.cylinder && ['piston', 'intake', 'exhaust', 'plug', 'injector', 'rod'].includes(info.kind)
+        || ['exhaustmanifold', 'catalyst'].includes(info.kind)
+        || vehiclePart && vehicle && vehicleSystems.exhaust.parts.some(kind => kind === info.kind)
+      ) : options.mode === 'isolated' ? isolated
+        : vehicle && options.vehicleView === 'lubrication' ? focus
         : vehiclePart ? vehicle && focus
         : vehicle && info.kind === 'hoses' ? false
         : vehicle && !cut && !injection && options.mode !== 'exploded' && options.mode !== 'xray'
@@ -326,11 +320,14 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         : combustion && (info.kind === 'rail' || info.kind === 'injector') ? false
         : section === 'cap' ? cut
         : !(cut && section === 'hide')
-      const fade = !isolated && (options.mode === 'xray' && exterior
+      const teachingTarget = options.teaching && info.id === options.selected && section !== 'cap'
+      if (teachingTarget && options.mode !== 'isolated') root.visible = true
+      const fade = !isolated && !teachingTarget && (options.teaching || highlightOil || options.mode === 'flow' && (vehiclePart || info.kind === 'exhaustmanifold' || info.kind === 'catalyst')
+        || options.mode === 'xray' && exterior
         || injection && info.kind !== 'rail' && info.kind !== 'injector' && !(info.kind === 'intake' && info.index === options.cylinder)
         || combustion && (info.index != null && info.index !== options.cylinder || !nearby.has(info.kind))
         || vehicle && (reveal || !focus || vehiclePart && (combustion || injection)))
-      const opacity = options.mode === 'xray' ? options.opacity : injection ? .10 : .15
+      const opacity = options.teaching ? .12 : highlightOil ? .055 : options.mode === 'xray' ? options.opacity : injection ? .10 : .15
       part.object.traverse(object => {
         if (!(object instanceof T.Mesh)) return
         object.material = appearance(originals.get(object)!, clip, fade, opacity)
@@ -405,7 +402,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       if (target !== adaptive) { adaptive = target; resize() }
     }
     const changed = previous == null || previous.mode !== mode || previous.selected !== options.selected
-      || previous.opacity !== options.opacity || previous.cylinder !== options.cylinder
+      || previous.teaching !== options.teaching || previous.oilHighlight !== options.oilHighlight || previous.opacity !== options.opacity || previous.cylinder !== options.cylinder
       || previous.vehicleView !== options.vehicleView || previous.vehicleScope !== options.vehicleScope
     if (changed) applyOptions(options)
     const poseChanged = changed || previousAngle !== state.angle || previousTiming !== timing
@@ -432,6 +429,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     if (previous == null || previous.mode !== mode || previous.cameraRevision !== options.cameraRevision || previous.vehicleScope !== options.vehicleScope
       || (mode === 'isolated' && previous.selected !== options.selected)
       || (options.vehicleScope && previous.vehicleView !== options.vehicleView)
+      || (mode === 'flow' && (previous.camera !== options.camera || previous.cylinder !== options.cylinder))
       || ((mode === 'combustion' || mode === 'injection') && previous.cylinder !== options.cylinder)) {
       controls.maxDistance = options.vehicleScope || mode === 'isolated' ? 13 : 2.8
       if (mode === 'isolated' && index.has(options.selected)) {
@@ -439,7 +437,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         if (!bounds.isEmpty()) rig.focus(bounds, options.camera)
       } else if (mode === 'injection') {
         rig.frame(options.camera, .51, new T.Vector3((2 - options.cylinder) * .091, .217, .084))
-      } else if (mode === 'combustion') {
+      } else if (mode === 'combustion' || mode === 'flow' && !options.vehicleScope) {
         rig.frame(options.camera, .40, new T.Vector3(cylinderX(options.cylinder), deck - .014, .002))
       } else if (options.vehicleScope) {
         bounds.makeEmpty()
@@ -460,10 +458,36 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     previous = options
     studio.platform.visible = !options.vehicleScope && mode !== 'exploded' && mode !== 'isolated' && mode !== 'injection'
     if (rig.update(elapsed)) needsRender = true
+    // Project the acoustic source even if only the camera or the cue changed.
+    const cueTime = performance.now()
+    const cue = mode === 'flow' ? callbacks.soundCues().reduce<SoundCue | undefined>((latest, item) =>
+      item.id === options.cylinder && item.at <= cueTime && cueTime - item.at < 1150 &&
+      (!latest || item.at > latest.at) ? item : latest, undefined) : undefined
+    marker.hidden = !cue
+    if (cue) {
+      const exhaust = cue.kind === 'exhaust'
+      camera.updateMatrixWorld()
+      anchor.set(cylinderX(cue.id) + (exhaust ? valveSeat.pairOffset : 0),
+        exhaust ? valveSeat.height : deck - .004, exhaust ? -valveSeat.sideOffset : 0).project(camera)
+      const inView = Math.abs(anchor.x) <= 1 && Math.abs(anchor.y) <= 1 && Math.abs(anchor.z) <= 1
+      const x = inView ? (1 + anchor.x) * width / 2 : width / 2
+      marker.style.left = x + 'px'
+      marker.style.top = (inView ? (1 - anchor.y) * height / 2 : height * .3) + 'px'
+      marker.dataset.kind = cue.kind
+      marker.classList.toggle('offscreen', !inView)
+      marker.classList.toggle('align-left', x > width / 2)
+      caption.textContent = 'Cil. ' + cue.id + (exhaust ? ' · Gases saindo pela válvula' : ' · Queima faz o bloco vibrar') +
+        (inView ? '' : ' (fora da vista)')
+    }
     if (!needsRender) return
     needsRender = false
     renderer.shadowMap.needsUpdate = needsShadow
     needsShadow = false
+    const oilSystem = options.vehicleScope && options.vehicleView === 'lubrication'
+    const circuit = options.teaching && options.vehicleView === 'electrical' ? options.selected : undefined
+    currentFlow(circuit === 'alternator' ? 'charge' : ['starter','battery','powerLines'].includes(circuit ?? '') ? 'start' : undefined, state.angle)
+    oil(showsOil(options), state.angle, oilSystem || options.oilHighlight ? options.oilStage ?? 'all' : 'all',
+      !!options.oilHighlight)
     gases.update(state, timing, options, ratio)
     fuel.update(state, timing, options, ratio)
     camera.updateMatrixWorld()
@@ -499,6 +523,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     canvas.removeEventListener('pointerup', finish)
     canvas.removeEventListener('webglcontextlost', contextLost)
     canvas.removeEventListener('webglcontextrestored', restored)
+    marker.remove()
     for (const label of labels) label.element.remove()
     const geometries = new Set<T.BufferGeometry>([emptyOutline])
     const materials = new Set<T.Material>([...originals.values(), ...variants.values()])
@@ -522,8 +547,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     studio.dispose()
     studio.key.shadow.dispose()
     renderer.dispose()
-    if (document.pointerLockElement === canvas) document.exitPointerLock()
     canvas.remove()
   }
-  return { dispose, look, navigate, lockMouse, focusSelected: () => focusPart(index.get(callbacks.frame().options.selected)) }
+  return { dispose, look, navigate, focusSelected: () => focusPart(index.get(callbacks.frame().options.selected)) }
 }

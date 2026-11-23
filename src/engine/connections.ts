@@ -1,0 +1,32 @@
+import type { PartKind } from './components/catalog'
+
+// Schematic relationships: source or support, then the effect at the other end.
+export const connections = {
+  block:['Mancais e cilindros','Alinhamento do conjunto'], liner:['Pistão e anéis','Guia e vedação'], piston:['Pressão da queima','Esforço no pino'],
+  rings:['Pressão e óleo na parede','Vedação e controle do filme'], pin:['Pistão','Articulação da biela'], rod:['Pino do pistão','Torque no virabrequim'],
+  crank:['Força nas bielas','Rotação no volante'], bearings:['Óleo da galeria','Filme entre eixo e bronzina'], bedplate:['Apoios inferiores','Rigidez do bloco'],
+  sump:['Óleo de retorno','Pescador da bomba'], flywheel:['Rotação do virabrequim','Inércia e transmissão à embreagem'],
+  oilpump:['Óleo do pescador','Galerias pressurizadas'], oilregulator:['Condição do óleo','Regulação da bomba'], oilcooler:['Calor do óleo','Líquido de arrefecimento'],
+  oilfilter:['Óleo com partículas','Óleo filtrado'], head:['Bloco e junta','Câmara e dutos vedados'], cover:['Óleo dos comandos','Contenção no cabeçote'],
+  intakecam:['Corrente e variador','Ressaltos de admissão'], exhaustcam:['Corrente e variador','Ressaltos de escape'], lobe:['Rotação do comando','Deslocamento do tucho'],
+  intake:['Comando de admissão','Mistura admitida'], exhaust:['Comando de escape','Saída dos gases'], tappet:['Ressalto do comando','Haste da válvula'],
+  spring:['Ressalto libera o tucho','Válvula volta à sede'], plug:['Alta tensão da bobina','Centelha na mistura'], coil:['Comando da central','Alta tensão na vela'],
+  chamber:['Mistura comprimida e centelha','Pressão sobre o pistão'], chain:['Engrenagem do virabrequim','Engrenagens dos comandos'],
+  sprocket:['Eixo ou corrente','Transmissão pelos dentes'], phaser:['Óleo e comando de controle','Mudança da fase das válvulas'], chainjet:['Galeria de óleo','Jato sobre os elos'],
+  guide:['Ramo de retorno da corrente','Trajeto e tensão da corrente'], timingcover:['Bloco do motor','Proteção da distribuição e alojamento da bomba'],
+  manifold:['Ar da borboleta','Dutos dos cilindros'], exhaustmanifold:['Gases dos cilindros','Entrada do catalisador'], catalyst:['Gases de escape quentes','Conversão de poluentes'],
+  throttle:['Posição da borboleta','Passagem de ar'], rail:['Linha pressurizada','Alimentação dos injetores'], injector:['Combustível e pulso elétrico','Jato no duto'],
+  alternator:['Rotação pela correia','Energia elétrica'], belt:['Polia motriz','Rotação dos acessórios'], pulley:['Correia ou eixo','Transmissão de rotação'],
+  water:['Acionamento da bomba','Circulação do líquido'], hoses:['Saída de uma conexão','Entrada do circuito seguinte'],
+  sensor:['Grandeza física','Sinal para a central'], connector:['Chicote elétrico','Contato com o componente'], fasteners:['Aperto de montagem','União entre peças'],
+  gasket:['Aperto entre bloco e cabeçote','Separação entre gases, água e óleo'], radiator:['Calor do líquido','Calor transferido ao ar'],
+  fan:['Alimentação elétrica','Ar através do radiador'], thermostat:['Temperatura do líquido','Abertura para o radiador'],
+  expansionTank:['Dilatação do líquido','Volume de expansão'], coolantLines:['Motor e radiador','Transporte do líquido'],
+  airbox:['Ar externo','Entrada do elemento filtrante'], airfilter:['Ar com poeira','Ar filtrado'], airduct:['Saída do filtro','Corpo de borboleta'],
+  fuelTank:['Combustível armazenado','Entrada da bomba'], fuelPump:['Energia elétrica e combustível','Alimentação pressurizada'],
+  fuelFilter:['Combustível da bomba','Combustível filtrado'], fuelLine:['Tanque e filtro','Flauta'], coldStart:['Gasolina auxiliar','Auxílio à partida a frio'],
+  battery:['Energia química','Corrente para a partida'], starter:['Corrente da bateria','Torque na cremalheira do volante'],
+  ecu:['Sinais de sensores','Comandos de injeção e ignição'], powerLines:['Fonte e retorno elétricos','Circuito dos consumidores'],
+  clutch:['Volante','Torque na entrada do câmbio'], transmission:['Torque da embreagem','Diferencial'], axle:['Diferencial','Roda dianteira'],
+  exhaustPipe:['Saída do catalisador','Silenciosos'], resonator:['Pulsos dos gases','Atenuação de faixas de ruído'], muffler:['Escape intermediário','Gases na ponteira'],
+} satisfies Record<PartKind, [string, string]>

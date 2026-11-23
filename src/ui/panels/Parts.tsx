@@ -3,7 +3,6 @@ import { useState } from 'react'
 import type { PartInfo } from '../../engine/components/catalog'
 
 const normalize = (value: string) => value.normalize('NFD').replace(/\p{Diacritic}/gu, '').toLowerCase()
-const animated = new Set(['piston', 'crank', 'rod', 'intakecam', 'exhaustcam', 'intake', 'exhaust', 'spring', 'plug', 'injector', 'chain', 'sprocket', 'phaser', 'lobe', 'belt', 'pulley', 'flywheel', 'pin', 'rings'])
 export function Parts({ parts, selected, onSelect, isolate, demonstrate }: {
   parts: PartInfo[], selected: string, onSelect: (id: string) => void, isolate: () => void, demonstrate: (part: PartInfo) => void
 }) {
@@ -25,7 +24,7 @@ export function Parts({ parts, selected, onSelect, isolate, demonstrate }: {
       <dl><dt>Material</dt><dd>{part.material}</dd></dl>
       <div className="detail-actions">
         <button className="secondary" onClick={isolate}><ScanLine size={15} /> Isolar</button>
-        {animated.has(part.kind) && <button className="secondary" onClick={() => demonstrate(part)}><Play size={15} /> Demonstrar</button>}
+        {<button className="secondary" onClick={() => demonstrate(part)}><Play size={15} /> Ver em funcionamento</button>}
       </div>
     </article>}
   </div>

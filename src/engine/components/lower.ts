@@ -6,7 +6,7 @@ import { add, bolt, box, cylinder, extrude, hole, housing, revolve, roundRect, s
 import type { Assembly } from './assembly'
 
 const bore = specification.bore / 2
-const journals = [-.143, -.0455, .0455, .143]
+import { mainBearingPositions as journals } from './lubrication'
 const skirtY = -.059
 const linerBottom = .066
 const linerLength = deck - .004 - linerBottom

@@ -75,7 +75,7 @@ test('liga, pausa, posiciona em 720 graus e explora gráficos e peças', async (
   await expect(page.getByText('Connecting rod', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: 'Isolar', exact: true }).click()
   await expect(page.getByTestId('stage')).toHaveAttribute('data-mode', 'isolated')
-  await page.getByRole('button', { name: 'Demonstrar' }).click()
+  await page.getByRole('button', { name: 'Ver em funcionamento' }).click()
   await expect(page.getByTestId('stage')).toHaveAttribute('data-mode', 'cutaway')
   await page.getByRole('button', { name: 'Desligar' }).click()
   await expect(page.getByText('Desligado', { exact: true })).toBeVisible()
@@ -235,10 +235,10 @@ test('acelera com o pedal, retorna à marcha lenta e silencia a saída de áudio
   await expect.poll(rms).toBeLessThan(.001)
 })
 
-test('em câmera lenta só dispara o som quando o cilindro chega à abertura do escape', async ({ page }) => {
+test('em câmera lenta distingue a queima da abertura do escape e oferece volume no painel', async ({ page }) => {
   await page.addInitScript(() => {
     const angles: number[] = []
-    Object.assign(window, { heardExhaustAngles: angles })
+    Object.assign(window, { heardAngles: angles })
     const original = AudioBufferSourceNode.prototype.start
     AudioBufferSourceNode.prototype.start = function (...args) {
       if (!this.loop) {
@@ -249,22 +249,23 @@ test('em câmera lenta só dispara o som quando o cilindro chega à abertura do 
     }
   })
   await page.reload()
-  const angles = () => page.evaluate(() => (window as Window & { heardExhaustAngles: number[] }).heardExhaustAngles)
+  const angles = () => page.evaluate(() => (window as Window & { heardAngles: number[] }).heardAngles)
   await page.getByLabel('Velocidade da animação').selectOption('0.01')
   await page.getByRole('button', { name: 'Ligar motor' }).click()
   const dial = page.getByRole('slider', { name: 'Ângulo manual' })
-  await expect.poll(async () => Number(await dial.inputValue())).toBeGreaterThan(90)
-  expect(await angles()).toEqual([])
-  await expect.poll(async () => (await angles()).length).toBe(1)
-  await expect.poll(async () => (await angles()).length).toBe(2)
   await expect.poll(async () => (await angles()).length).toBe(3)
   await page.getByRole('button', { name: 'Pausar simulação' }).click()
   await dial.press('End')
   const heard = await angles()
+  const volume = page.getByRole('slider', { name: 'Volume do motor' })
+  await volume.press('Home')
+  await expect(volume).toHaveAttribute('aria-valuetext', '0%')
+  await volume.press('End')
+  await expect(volume).toHaveAttribute('aria-valuetext', '100%')
   expect(heard).toHaveLength(3)
   expect(Math.abs(heard[0] - 138)).toBeLessThan(7)
-  expect(Math.abs(heard[1] - 378)).toBeLessThan(7)
-  expect(Math.abs(heard[2] - 618)).toBeLessThan(7)
+  expect(Math.abs(heard[1] - 252)).toBeLessThan(7)
+  expect(Math.abs(heard[2] - 378)).toBeLessThan(7)
 })
 
 test('mostra o pulso de combustível no injetor do cilindro selecionado', async ({ page }, testInfo) => {
@@ -396,4 +397,93 @@ test('voa em modo Drone e gira a câmera com setas e arraste do mouse', async ({
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(page.getByRole('button', { name: 'Olhar para a esquerda' })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+
+test('mostra a abertura durante a descida e o percurso até a ponteira', async ({ page }) => {
+  const stage = page.getByTestId('stage')
+  await page.getByRole('button', { name: 'Fluxo', exact: true }).click()
+  await expect(stage.getByText('Pistão descendo · Escape 0,')).toBeVisible()
+  await expect(page.getByRole('slider', { name: 'Ângulo manual' })).toHaveValue('159')
+  await stage.getByRole('button', { name: 'Até a ponteira' }).click()
+  await expect(stage).toHaveAttribute('data-scope', 'vehicle')
+  await expect(page.getByLabel('Sistema do veículo')).toHaveValue('exhaust')
+  await stage.getByRole('button', { name: 'Reproduzir ciclo' }).click()
+  await expect(stage).toHaveAttribute('data-scope', 'vehicle')
+  await expect(page.getByLabel('Velocidade da animação')).toHaveValue('0.01')
+  await expect(page.getByRole('button', { name: 'Pausar simulação' })).toBeVisible()
+})
+
+test('aponta no fluxo a origem dos sons do cilindro escolhido', async ({ page }) => {
+  await page.getByRole('button', { name: 'Fluxo', exact: true }).click()
+  await page.getByRole('slider', { name: 'Ângulo manual' }).press('Home')
+  const marker = page.locator('.flow-sound-marker')
+  const recorded = await marker.evaluateHandle(element => {
+    const captions: string[] = []
+    new MutationObserver(() => {
+      const caption = element.textContent
+      if (!(element as HTMLElement).hidden && caption && caption !== captions.at(-1)) captions.push(caption)
+    }).observe(element, { attributes: true, attributeFilter: ['hidden'], childList: true, subtree: true })
+    return captions
+  })
+  await page.getByRole('button', { name: 'Ligar motor' }).click()
+  await expect.poll(() => recorded.jsonValue(), { timeout: 20_000 }).toMatchObject([
+    expect.stringContaining('Cil. 1 · Queima faz o bloco vibrar'),
+    expect.stringContaining('Cil. 1 · Gases saindo pela válvula'),
+  ])
+  await page.getByRole('button', { name: 'Silenciar áudio sintético' }).click()
+  await expect(marker).toBeHidden()
+})
+
+test('isola as três etapas do óleo com o motor em funcionamento', async ({ page }) => {
+  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByLabel('Sistema do veículo').selectOption('lubrication')
+  await expect(page.getByTestId('stage')).toHaveAttribute('data-mode', 'xray')
+  await page.getByRole('button', { name: 'Ligar motor' }).click()
+  const stage = page.getByLabel('Etapa da lubrificação')
+  for (const value of ['suction', 'pressure', 'return', 'all']) {
+    await stage.selectOption(value)
+    await expect(stage).toHaveValue(value)
+  }
+  await expect(page.getByText('Circuito de óleo', { exact: true })).toBeVisible()
+})
+
+test('percorre os guias, repete uma etapa e segue o óleo até o mancal', async ({ page }) => {
+  const guide = page.getByRole('region', { name: 'Aprender com o motor' })
+  await guide.getByRole('button', { name: 'Ciclo de um cilindro' }).click()
+  for (let i = 0; i < 6; i++) await guide.getByRole('button', { name: 'Próximo' }).click()
+  await expect(guide.getByText('Abertura do escape', { exact: true })).toBeVisible()
+  await guide.getByRole('button', { name: 'Anterior' }).click()
+  await guide.getByRole('button', { name: 'Repetir etapa' }).click()
+  await expect(guide.getByText('Antes da abertura', { exact: true })).toBeVisible()
+  await guide.getByRole('button', { name: 'Da partida ao movimento' }).click()
+  for (let i = 0; i < 10; i++) await guide.getByRole('button', { name: 'Próximo' }).click()
+  await expect(guide.getByText('Chegar às rodas', { exact: true })).toBeVisible()
+  await guide.getByRole('button', { name: 'Sair da demonstração' }).click()
+  await page.getByLabel('Sistema do veículo').selectOption('lubrication')
+  await page.getByRole('button', { name: 'Ver em funcionamento' }).click()
+  await guide.getByRole('button', { name: 'Mancais e bronzinas' }).click()
+  await expect(guide.getByText('Filme de óleo', { exact: true })).toBeVisible()
+})
+
+test('mantém a centelha em movimento até avançar e atravessa o topo até a expansão', async ({ page }) => {
+  const guide = page.getByRole('region', { name: 'Aprender com o motor' })
+  await guide.getByRole('button', { name: 'Ciclo de um cilindro' }).click()
+  const next = guide.getByRole('button', { name: 'Próximo' })
+  for (let i = 0; i < 3; i++) await next.click()
+  const dial = page.getByRole('slider', { name: 'Ângulo manual' })
+  const samples = await dial.evaluate(async el => {
+    const angles: number[] = []
+    for (let i = 0; i < 58; i++) {
+      angles.push((el as HTMLInputElement).valueAsNumber)
+      await new Promise(resolve => setTimeout(resolve, 100))
+    }
+    return angles
+  })
+  const flashes = samples.filter((angle, i) => angle >= 715 && angle <= 718 && i > 0 && samples[i-1] < 715)
+  expect(flashes.length).toBeGreaterThanOrEqual(2)
+  await expect(guide.getByText('Centelha', { exact: true })).toBeVisible()
+  await next.click()
+  await expect.poll(async () => Number(await dial.inputValue())).toBeLessThan(80)
+  await expect(guide.getByText('Expansão', { exact: true })).toBeVisible()
 })

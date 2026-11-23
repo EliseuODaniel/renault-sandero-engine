@@ -15,6 +15,12 @@ const batteryPositive = [-.54, .294, -.04]
 const pinionRadius = flywheelMount.ringRadius * 9 / 96
 const starterZ = flywheelMount.ringRadius + pinionRadius
 const starterTerminal = [-.298, .080, starterZ]
+const batteryNegative = [-.369, .294, -.040]
+export const batteryCables = {
+  starter: [batteryPositive, [-.563, .281, .015], [-.500, .170, .020], [-.395, .091, .084], starterTerminal],
+  alternator: [batteryPositive, [-.566, .252, -.224], [-.452, .139, -.323], [-.056, .122, -.338], [.143, .057, -.187], [.157, .048, -.143]],
+  ground: [batteryNegative, [-.366, .188, -.065], [-.392, .080, -.046]],
+}
 const vehicle = { section: 'vehicle', exterior: true } as const
 
 function cooling(a: Assembly) {
@@ -203,7 +209,7 @@ function electrical(a: Assembly) {
   box(battery, .232, .158, .163, m.plastic, -.454, .196, -.102, .009)
   box(battery, .239, .026, .170, m.iron, -.454, .274, -.102, .006)
   box(battery, .240, .009, .170, m.forged, -.454, .115, -.103)
-  for (const [x, y, z] of [batteryPositive, [-.369, .294, -.040]]) cylinder(battery, .009, .019, m.milled, x, y, z, 'y')
+  for (const [x, y, z] of [batteryPositive, batteryNegative]) cylinder(battery, .009, .019, m.milled, x, y, z, 'y')
   box(battery, .042, .023, .039, m.seal, -.544, .302, -.046, .004)
   box(battery, .027, .009, .164, m.forged, -.442, .294, -.102, .002)
 
@@ -226,27 +232,33 @@ function electrical(a: Assembly) {
   for (let i = 0; i < 10; i++) box(ecu, .005, .006, .124, m.forged, -.638, .154 + .010 * i, -.122, .001)
   for (const z of [-.163, -.081]) box(ecu, .036, .025, .049, m.plastic, -.599, .251, z, .005)
   const wiring = a.add('powerLines', vehicle)
-  tube(wiring, [batteryPositive, [-.563, .281, .015], [-.500, .170, .020], [-.395, .091, .084], starterTerminal],
-    .007, m.seal, 40)
-  tube(wiring, [batteryPositive, [-.566, .252, -.224], [-.452, .139, -.323], [-.056, .122, -.338],
-    [.143, .057, -.187], [.157, .048, -.143]], .006, m.seal, 52)
-  tube(wiring, [[-.369, .294, -.040], [-.366, .188, -.065], [-.392, .080, -.046]], .006, m.rubber)
+  tube(wiring, batteryCables.starter, .007, m.seal, 40)
+  tube(wiring, batteryCables.alternator, .006, m.seal, 52)
+  tube(wiring, batteryCables.ground, .006, m.rubber)
   tube(wiring, [[-.599, .250, -.081], [-.557, .309, -.260], [-.397, .324, -.255], [-.163, .309, -.131],
     [-.152, .298, -.042]], .009, m.rubber, 40)
 }
 
-function exhaust(a: Assembly) {
-  const m = a.material
+export function exhaustTubing() {
   const { x, y, z } = exhaustOutlet
-  const piping = a.add('exhaustPipe', vehicle)
   const centerIn: [number, number, number] = [.095, -.192, -1.060]
   const centerOut: [number, number, number] = [.095, -.192, -1.441]
   const rearIn = [.277, -.184, rearAxleZ - .110]
-  tube(piping, [[x, y - .128, z - .076], [x, .028, -.171], [.077, -.104, -.220], [.109, -.182, -.359],
-    [.095, -.192, -.566], centerIn], .018, m.heat, 50)
+  const front = [[x, y - .128, z - .076], [x, .028, -.171], [.077, -.104, -.220], [.109, -.182, -.359],
+    [.095, -.192, -.566], centerIn]
+  const middle = [centerOut, [.106, -.187, -1.666], [.263, -.174, -1.904], [.278, -.153, rearAxleZ + .214],
+    [.277, -.128, rearAxleZ + .038], rearIn]
+  const tip = [[.173, -.183, rearAxleZ - .319], [.185, -.186, rearAxleZ - .374], [.205, -.177, rearAxleZ - .467]]
+  return { front, middle, tip, centerIn, centerOut }
+}
+
+function exhaust(a: Assembly) {
+  const m = a.material
+  const piping = a.add('exhaustPipe', vehicle)
+  const { front, middle, tip, centerIn, centerOut } = exhaustTubing()
+  tube(piping, front, .018, m.heat, 50)
   for (let i = 0; i < 12; i++) sleeve(piping, .024, .017, .005, m.forged, .095, -.192, -.580 - .009 * i, 'z')
-  tube(piping, [centerOut, [.106, -.187, -1.666], [.263, -.174, -1.904], [.278, -.153, rearAxleZ + .214],
-    [.277, -.128, rearAxleZ + .038], rearIn], .0175, m.forged, 52)
+  tube(piping, middle, .0175, m.forged, 52)
 
   const resonator = a.add('resonator', vehicle)
   box(resonator, .127, .081, .360, m.milled, .095, -.192, (centerIn[2] + centerOut[2]) / 2, .020)
@@ -255,7 +267,7 @@ function exhaust(a: Assembly) {
   const muffler = a.add('muffler', vehicle)
   box(muffler, .405, .092, .221, m.milled, .253, -.183, rearAxleZ - .219, .024)
   for (const dz of [-.088, .088]) box(muffler, .403, .005, .009, m.forged, .253, -.133, rearAxleZ - .219 + dz, .002)
-  tube(muffler, [[.173, -.183, rearAxleZ - .319], [.185, -.186, rearAxleZ - .374], [.205, -.177, rearAxleZ - .467]],
+  tube(muffler, tip,
     .019, m.forged)
   sleeve(muffler, .020, .017, .028, m.milled, .207, -.177, rearAxleZ - .470, 'z')
 }

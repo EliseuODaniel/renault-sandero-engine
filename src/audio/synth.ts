@@ -1,6 +1,8 @@
-import { cylinderIds, specification } from '../engine/specifications/b4d'
-import { exhaustEvents, type Timing } from '../engine/timing/cycle'
-import { exhaustPulse, noiseGenerator, pulsePlaybackRate } from './impulse'
+import { cylinderIds, specification, type CylinderId } from '../engine/specifications/b4d'
+import { combustionEvents, exhaustEvents, type Timing } from '../engine/timing/cycle'
+import { blockPulse, exhaustPulse, noiseGenerator, pulsePlaybackRate } from './impulse'
+
+export type SoundCue = { kind: 'combustion' | 'exhaust', id: CylinderId, at: number }
 
 type Motion = {
   rpm: number
@@ -11,6 +13,7 @@ type Motion = {
   elapsed: number
   frameTime: number
   rate: number
+  solo?: CylinderId
   timing: Timing
 }
 
@@ -21,6 +24,8 @@ export function createSynth() {
   let exhaustFilter: BiquadFilterNode
   let intake: GainNode
   let intakeFilter: BiquadFilterNode
+  let block: GainNode
+  let vibration: AudioBuffer
   let pulses: AudioBuffer[]
   let motion: Motion | undefined
   let clockOffset: number | undefined
@@ -51,6 +56,12 @@ export function createSynth() {
     pipe.Q.value = .83
     pipe.gain.value = 4.5
     exhaust.connect(exhaustFilter).connect(exhaustHighpass).connect(pipe).connect(master)
+
+    block = ctx.createGain()
+    block.connect(master)
+    const wave = blockPulse(ctx.sampleRate)
+    vibration = ctx.createBuffer(1, wave.length, ctx.sampleRate)
+    vibration.copyToChannel(wave, 0)
 
     pulses = cylinderIds.map(id => {
       const wave = exhaustPulse(id)
@@ -93,7 +104,7 @@ export function createSynth() {
       }
       if (context.state !== 'running') await context.resume()
     },
-    play(state: Motion) {
+    play(state: Motion, onPulse?: (cue: SoundCue) => void) {
       const ctx = context
       if (!ctx || ctx.state !== 'running') return
       const now = ctx.currentTime
@@ -103,10 +114,11 @@ export function createSynth() {
       if (!previous || previous.volume !== state.volume) {
         master.gain.setTargetAtTime(state.volume * .86, now, .020)
       }
-      if (previous?.rpm !== state.rpm || previous.load !== state.load || previous.rate !== state.rate) {
+      if (previous?.rpm !== state.rpm || previous.load !== state.load || previous.rate !== state.rate || previous.solo !== state.solo) {
+        block.gain.setTargetAtTime(.24 + .28 * state.load, now, .040)
         exhaust.gain.setTargetAtTime(.47 + .16 * speed + .45 * state.load, now, .040)
         exhaustFilter.frequency.setTargetAtTime(340 + 1120 * speed + 620 * state.load, now, .040)
-        intake.gain.setTargetAtTime(state.rate === 1 ? .006 + .014 * speed + .085 * state.load ** 2 : 0, now, .038)
+        intake.gain.setTargetAtTime(state.rate === 1 && !state.solo ? .006 + .014 * speed + .085 * state.load ** 2 : 0, now, .038)
         intakeFilter.frequency.setTargetAtTime(410 + 880 * speed + 440 * state.load, now, .048)
       }
 
@@ -115,16 +127,28 @@ export function createSynth() {
       const offset = now - performance.now() / 1000
       clockOffset = clockOffset == null ? offset : clockOffset + .05 * (offset - clockOffset)
       const frameEnd = state.frameTime / 1000 + clockOffset
-      for (const event of exhaustEvents(state.from, state.angle, state.timing)) {
-        const remaining = state.elapsed * (state.angle - event.angle) / (state.angle - state.from)
+      const emit = (angle: number, buffer: AudioBuffer, output: GainNode, playbackRate: number) => {
+        const remaining = state.elapsed * (state.angle - angle) / (state.angle - state.from)
         const start = state.rate === 1 ? Math.max(now, frameEnd + .045 - remaining) : now
         const source = ctx.createBufferSource()
-        source.buffer = pulses[event.id - 1]
-        source.playbackRate.value = pulsePlaybackRate(state.rpm, source.buffer.duration)
-        source.connect(exhaust)
+        source.buffer = buffer
+        source.playbackRate.value = playbackRate
+        source.connect(output)
         active.add(source)
         source.onended = () => { active.delete(source); source.disconnect() }
         source.start(start)
+        return performance.now() + (start - now) * 1000
+      }
+      for (const event of combustionEvents(state.from, state.angle, state.timing)) {
+        if (state.solo && state.solo !== event.id) continue
+        const at = emit(event.angle, vibration, block, 1)
+        onPulse?.({ kind: 'combustion', id: event.id, at })
+      }
+      for (const event of exhaustEvents(state.from, state.angle, state.timing)) {
+        if (state.solo && state.solo !== event.id) continue
+        const pulse = pulses[event.id - 1]
+        const at = emit(event.angle, pulse, exhaust, pulsePlaybackRate(state.rpm, pulse.duration))
+        onPulse?.({ kind: 'exhaust', id: event.id, at })
       }
     },
     silence,

@@ -2,6 +2,8 @@ import * as T from 'three'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Assembly } from '../engine/components/assembly'
 import { buildExterior } from '../engine/components/exterior'
+import { buildHead } from '../engine/components/head'
+import { buildDistribution } from '../engine/components/drivetrain'
 import { buildLower } from '../engine/components/lower'
 import { buildVehicle } from '../engine/components/vehicle'
 import { vehicleSystems } from '../engine/components/vehicle-systems'
@@ -12,6 +14,8 @@ function assembledVehicle() {
   vi.stubGlobal('document', { createElement: () => ({ getContext: () => ({ fillText() {} }) }) })
   const assembly = new Assembly()
   buildLower(assembly)
+  buildHead(assembly)
+  buildDistribution(assembly)
   buildExterior(assembly)
   buildVehicle(assembly)
   const state = engineState(0, defaultTiming)
@@ -61,7 +65,6 @@ it('encaixa a embreagem no volante e os dois semieixos no diferencial dianteiro'
   for (const axle of ['axle-1', 'axle-2']) expect(gearbox.intersectsBox(partBounds(assembly, axle))).toBe(true)
   const coveredKinds = new Set(assembly.parts.map(part => part.info.kind))
   for (const system of Object.values(vehicleSystems)) {
-    // The head builder adds the ignition coils in the complete scene.
-    for (const kind of system.parts.filter(kind => kind !== 'coil')) expect(coveredKinds.has(kind), kind).toBe(true)
+    for (const kind of system.parts) expect(coveredKinds.has(kind), kind).toBe(true)
   }
 })

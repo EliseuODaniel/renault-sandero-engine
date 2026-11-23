@@ -4,6 +4,8 @@ import { add, bolt, box, cylinder, extrude, sleeve, teeth, tube } from '../geome
 import { drivePath } from '../geometry/drive'
 import type { Assembly } from './assembly'
 
+import { pickup, pickupPipe } from './lubrication'
+
 export function buildDistribution(a: Assembly) {
   const m = a.material
   const crankTeeth = 19
@@ -115,8 +117,8 @@ export function buildDistribution(a: Assembly) {
   sleeve(gerotor, .0178, .0161, .011, m.forged, 0, 0, 0, 'x')
   sleeve(pump, .028, .0185, .017, m.cast, .184, 0, 0, 'x')
   sleeve(pump, .018, .016, .012, m.milled, .187, 0, 0, 'x')
-  tube(pump, [[.174, -.02, -.014], [.159, -.069, -.033], [.114, -.096, -.055]], .007, m.heat)
-  cylinder(pump, .018, .008, m.forged, .114, -.096, -.055)
+  tube(pump, pickupPipe, .007, m.heat)
+  cylinder(pump, .018, .008, m.forged, ...pickup)
   const regulator = a.add('oilregulator', { offset: [.062, -.026, -.017] })
   cylinder(regulator, .0063, .021, m.cast, .185, -.029, -.018, 'y', 20)
   bolt(regulator, m.milled, .185, -.017, -.018, 'y', .005)

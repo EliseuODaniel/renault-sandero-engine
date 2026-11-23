@@ -1,9 +1,10 @@
 import * as T from 'three'
 import { cylinderIds, cylinderX, deck, dimensions, specification, valveSeat, wrap } from '../../engine/specifications/b4d'
+import { exhaustTubing } from '../../engine/components/vehicle'
 import { exhaustPath, intakePort } from '../../engine/components/ports'
 import { vector } from '../../engine/geometry/shapes'
 import type { EngineState } from '../../engine/kinematics/mechanism'
-import { burnDuration, ignitionAge, intakeFlow, sparkDuration, type Timing } from '../../engine/timing/cycle'
+import { burnDuration, ignitionAge, intakeFlow, sparkDuration, valveWindow, type Timing } from '../../engine/timing/cycle'
 import type { SceneOptions } from '../view'
 
 const count = 330
@@ -81,16 +82,57 @@ export function createGases(root: T.Scene) {
     intake: makeCurve(intakePort(id, pair)),
     exhaust: makeCurve(exhaustPath(id, pair)),
   })))
+  // Three paths share the same bends and endpoints as the physical exhaust.
+  const { front, middle, tip } = exhaustTubing()
+  const exit = tip[tip.length - 1]
+  const outlet = [...front, ...middle, ...tip, [exit[0] + .03, exit[1] + .02, exit[2] - .20]]
+  const routes = cylinderIds.map(id => ([-1, 1] as const).map(pair =>
+    makeCurve([...exhaustPath(id, pair), ...outlet])))
+  const tracers = new Float32Array(160 * 3)
+  const traceGeometry = new T.BufferGeometry()
+  const tracePosition = new T.BufferAttribute(tracers, 3).setUsage(T.DynamicDrawUsage)
+  traceGeometry.setAttribute('position', tracePosition)
+  const trace = new T.Points(traceGeometry, new T.PointsMaterial({
+    color: 0x69ffb0, size: .003, depthWrite: false, depthTest: false, transparent: true, opacity: .9,
+  }))
+  trace.frustumCulled = false
+  trace.renderOrder = 8
+  root.add(trace)
   const seeds = Array.from({ length: count }, (_, i) => [noise(i * 3), noise(i * 3 + 1), noise(i * 3 + 2)])
 
   return {
     update(state: EngineState, timing: Timing, options: SceneOptions, pixelRatio: number) {
-      const active = options.mode === 'cutaway' || options.mode === 'combustion' || options.mode === 'xray'
+      const flow = options.mode === 'flow'
+      trace.visible = flow && options.particles > 0
+      if (trace.visible) {
+        const selected = state.cylinders[options.cylinder - 1]
+        const window = valveWindow('exhaust', timing)
+        const n = Math.ceil(160 * options.particles)
+        trace.material.size = options.vehicleScope ? .022 : .0025
+        let visible = 0
+        for (let i = 0; i < n; i++) {
+          // Emit only through an open valve. Once released a parcel keeps
+          // moving downstream, including after its cylinder closes the valve.
+          const emission = window.open + (i + .5) / n * timing.duration
+          const progress = wrap(selected.phase - emission, 720) / 400
+          if (progress >= 1) continue
+          const route = routes[options.cylinder - 1][i % 2]
+          route.getPointAt(progress, sample)
+          const spread = progress > .94 ? .001 + (progress - .94) * .55 : .001
+          tracers[visible * 3] = sample.x + (noise(i) - .5) * spread
+          tracers[visible * 3 + 1] = sample.y + (noise(i + n) - .5) * spread
+          tracers[visible * 3 + 2] = sample.z
+          visible++
+        }
+        traceGeometry.setDrawRange(0, visible)
+        tracePosition.needsUpdate = true
+      }
+      const active = flow || options.mode === 'cutaway' || options.mode === 'combustion' || options.mode === 'xray'
       cloud.visible = active && options.particles > 0
       shader.uniforms.densityScale.value = pixelRatio
       let slot = 0
       for (const [c, cylinder] of state.cylinders.entries()) {
-        const focused = options.mode !== 'combustion' || cylinder.id === options.cylinder
+        const focused = (!flow && options.mode !== 'combustion') || cylinder.id === options.cylinder
         const fired = ignitionAge(cylinder.phase, timing)
         const sparked = fired < sparkDuration
         const burning = fired < burnDuration
@@ -137,7 +179,7 @@ export function createGases(root: T.Scene) {
             color = intakeDirection < 0 ? palette[1] : palette[2]
           } else if (i >= n * .52) {
             // The pressure release begins while the piston is still descending.
-            if (cylinder.exhaust <= 0) continue
+            if (flow || cylinder.exhaust <= 0) continue
             branch.exhaust.getPoint(travel, sample)
             x = sample.x + (u - .5) * .010
             y = sample.y + (v - .5) * .008
