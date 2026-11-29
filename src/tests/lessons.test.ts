@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import { descriptions } from '../engine/components/catalog'
 import { families, stepsFor } from '../engine/lessons'
-import { buildContextualStoryNote, resolveStoryChapter, storyChapters } from '../engine/storytelling'
+import { buildContextualStoryNote, resolveExplorationLevel, resolveStoryChapter, storyChapters } from '../engine/storytelling'
 import { defaultFuel } from '../engine/telemetry/performance'
 import { defaultTiming, valveLift } from '../engine/timing/cycle'
 import type { SceneOptions } from '../scene/view'
@@ -61,14 +61,20 @@ it('define gasolina como combustível padrão e mapeia todos os modos, sistemas 
     gear: '1',
   }
 
-  expect(resolveStoryChapter(baseOptions).id).toBe('architecture')
-  expect(resolveStoryChapter({ ...baseOptions, mode: 'injection' }).id).toBe('fuel-intake')
-  expect(resolveStoryChapter({ ...baseOptions, mode: 'combustion' }).id).toBe('combustion')
-  expect(resolveStoryChapter({ ...baseOptions, mode: 'flow' }).id).toBe('exhaust-flow')
+  expect(resolveExplorationLevel({ ...baseOptions, vehicleScope: true })).toBe('car')
+  expect(resolveExplorationLevel(baseOptions)).toBe('engine')
+  expect(resolveExplorationLevel({ ...baseOptions, didactic: true })).toBe('cylinder')
+  expect(resolveExplorationLevel({ ...baseOptions, mode: 'injection' })).toBe('cylinder')
+
+  expect(resolveStoryChapter({ ...baseOptions, vehicleScope: true, mode: 'assembly', vehicleView: 'overview' }).id).toBe('car-overview')
   expect(resolveStoryChapter({ ...baseOptions, vehicleScope: true, vehicleView: 'electrical' }).id).toBe('electrical')
+  expect(resolveStoryChapter({ ...baseOptions, vehicleScope: true, vehicleView: 'fuel' }).id).toBe('fuel-path')
+  expect(resolveStoryChapter(baseOptions).id).toBe('engine-internals')
+  expect(resolveStoryChapter({ ...baseOptions, didactic: true }).id).toBe('cylinder-intake-spark')
+  expect(resolveStoryChapter({ ...baseOptions, didactic: true, oilHighlight: true }).id).toBe('cylinder-oil-exhaust')
   expect(resolveStoryChapter({ ...baseOptions, vehicleScope: true, vehicleView: 'drivetrain' }).id).toBe('transmission')
-  expect(resolveStoryChapter({ ...baseOptions, vehicleScope: true, vehicleView: 'overview' }).id).toBe('full-drive')
-  expect(resolveStoryChapter(baseOptions, { lesson: 'cycle', index: 3 }).id).toBe('combustion')
+  expect(resolveStoryChapter({ ...baseOptions, vehicleScope: true, mode: 'xray', vehicleView: 'overview' }).id).toBe('full-drive')
+  expect(resolveStoryChapter(baseOptions, { lesson: 'cycle', index: 3 }).id).toBe('cylinder-intake-spark')
   expect(resolveStoryChapter(baseOptions, { lesson: 'gearbox', index: 7 }).id).toBe('transmission')
 
   const note = buildContextualStoryNote({
@@ -79,5 +85,5 @@ it('define gasolina como combustível padrão e mapeia todos os modos, sistemas 
     on: true,
     paused: false,
   })
-  expect(note).toContain('gasolina')
+  expect(note.toLowerCase()).toContain('gasolina')
 })

@@ -2,6 +2,7 @@ import type { CylinderId } from '../engine/specifications/b4d'
 import type { PartKind } from '../engine/components/catalog'
 import type { VehicleView } from '../engine/components/vehicle-systems'
 import type { GearId } from '../engine/kinematics/transmission'
+import type { WasherCommand, WasherFault } from '../engine/kinematics/washer'
 export const modes = [
   { id: 'assembly', label: 'Montado', detail: 'Vista externa' },
   { id: 'cutaway', label: 'Corte técnico', detail: 'Seção longitudinal' },
@@ -66,6 +67,18 @@ export type GuideMotion = {
   gear?: GearId
   shiftFrom?: GearId
   shiftProgress?: number
+  gearboxIsolateActive?: boolean
+  washerCommand?: WasherCommand
+  washerFault?: WasherFault
+  washerPhase?: number
+  hoodOpen?: boolean
+  doorsOpen?: boolean
+  bootOpen?: boolean
+  brakeLevel?: number
+  brakeAbs?: boolean
+  steerDeg?: number
+  suspensionBump?: boolean
+  chassisTime?: number
 }
 
 export type SceneOptions = {
@@ -85,12 +98,27 @@ export type SceneOptions = {
   oilStage?: import('../engine/components/lubrication').OilStage | 'all'
   vehicleScope: boolean
   systemFlows?: boolean
+  gasFuelFlows?: boolean
+  didactic?: boolean
+  stripHousing?: boolean
   gear?: GearId
+  gearboxIsolateActive?: boolean
+  gearboxHideCase?: boolean
+  washerCommand?: WasherCommand
+  washerFault?: WasherFault
+  hoodOpen?: boolean
+  doorsOpen?: boolean
+  bootOpen?: boolean
+  brakeLevel?: number
+  brakeAbs?: boolean
+  steerDeg?: number
+  suspensionBump?: boolean
   guideVisual?: GuideVisual
 }
 
 export function showsOil(options: SceneOptions) {
   if (options.guideVisual) return options.guideVisual.flow === 'lubrication'
+  if (options.didactic || options.stripHousing) return true
   const engineCut = options.mode === 'cutaway' && (!options.vehicleScope || options.vehicleView === 'overview')
   return engineCut || options.vehicleScope && options.vehicleView === 'lubrication' &&
     ['assembly', 'xray', 'cutaway'].includes(options.mode)

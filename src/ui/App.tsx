@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
-  Activity, Aperture, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Box, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crosshair, Droplet, Flame, Layers3,
-  Maximize, Minimize, Mouse, Network, Pause, Play, Power, RefreshCw, RotateCcw, ScanLine, Settings2, Tags, Volume2, VolumeX, X,
+  Activity, Aperture, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Box, Car, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Compass, Cpu, Crosshair, Droplet, Eye, Flame, Layers3,
+  Maximize, Minimize, Mouse, Pause, Play, Power, RefreshCw, RotateCcw, ScanLine, Settings2, Tags, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { createSynth, type SoundCue } from '../audio/synth'
 import { oilStages, type OilStage } from '../engine/components/lubrication'
@@ -12,7 +12,7 @@ import { acousticLoad, advanceRevs, revTarget } from '../engine/kinematics/revs'
 import { effectiveCompressionRatio, engineState } from '../engine/kinematics/mechanism'
 import { mm, rodAdjustment, specification as spec, wrap, type CylinderId } from '../engine/specifications/b4d'
 import { defaultFuel, type Fuel } from '../engine/telemetry/performance'
-import { resolveStoryChapter, storyChapters, type StoryChapterId } from '../engine/storytelling'
+import { levelMeta, resolveExplorationLevel, resolveStoryChapter, storyChapters, type ExplorationLevel, type StoryChapterId } from '../engine/storytelling'
 import { burnDuration, defaultTiming, firingAngle, ignitionAge, injectionPulse, injectionWindow, mixtureInflow, sparkDuration, valveWindow, type Timing } from '../engine/timing/cycle'
 import { mountViewport } from '../scene/rendering/viewport'
 import { showsOil, defaultNavigation, modes, type Mode, type Navigation, type SceneOptions } from '../scene/view'
@@ -25,21 +25,40 @@ import { advanceClip, clipProgress, cycleClip, driveClip, gearboxClip, type Cycl
 import { connections } from '../engine/connections'
 import type { GearId } from '../engine/kinematics/transmission'
 import { families, lessonMeta, stepsFor, type Lesson } from '../engine/lessons'
+import { DidacticBar } from './panels/DidacticBar'
+import { BrakesControl, ExteriorControl, SuspensionSteeringControl } from './panels/ChassisControl'
 import { GearboxControl } from './panels/GearboxControl'
+import { WasherControl } from './panels/WasherControl'
 import { LessonDetail } from './panels/LessonDetail'
 import { Parts } from './panels/Parts'
 import { StoryNav } from './panels/StoryNav'
 
-const modeIcons = [Box, Layers3, Aperture, ScanLine, Flame, Droplet, Activity, Crosshair]
+const structureModes: readonly Mode[] = ['cutaway', 'assembly', 'xray', 'exploded']
+const carStructureModes: readonly Mode[] = ['assembly', 'cutaway', 'xray', 'exploded']
+const cylinderModes: readonly Mode[] = ['injection', 'combustion', 'flow', 'isolated']
+const modeIconsById: Record<Mode, typeof Box> = {
+  assembly: Box,
+  cutaway: Layers3,
+  xray: Aperture,
+  exploded: ScanLine,
+  combustion: Flame,
+  injection: Droplet,
+  flow: Activity,
+  isolated: Crosshair,
+}
 const navigationModes = { walk: 'Drone', orbit: 'Girar' } as const
-const playbackRates = [.01, .1, .25, .5, 1]
+const playbackRates = [.01, .05, .1, .25, .5, 1]
 const flameInspectionAge = Math.round(burnDuration * 2 / 3)
 const defaultCamera = (mode: Mode, vehicleScope: boolean): SceneOptions['camera'] =>
   mode === 'flow' ? 'exhaust' : mode === 'injection' ? 'fuel' : mode === 'combustion' ? 'chamber' : vehicleScope ? 'vehicle' : 'studio'
 const initialOptions: SceneOptions = {
   mode: 'cutaway', opacity: .26, explosion: .7, selected: 'piston-2', cylinder: 1,
   labels: false, quality: 'auto', particles: .8, camera: 'studio', cameraRevision: 0,
-  vehicleView: 'overview', vehicleScope: false, systemFlows: true, gear: '1',
+  vehicleView: 'overview', vehicleScope: false, systemFlows: true, gasFuelFlows: true, gear: '1',
+  gearboxIsolateActive: false, gearboxHideCase: false,
+  washerCommand: 'front', washerFault: 'none',
+  hoodOpen: false, doorsOpen: false, bootOpen: false,
+  brakeLevel: 0.45, brakeAbs: true, steerDeg: 0, suspensionBump: false,
 }
 const initialAngle = 19
 
@@ -52,6 +71,7 @@ export function App() {
   const [pedalDown, setPedalDown] = useState(false)
   const [rate, setRate] = useState(.01)
   const [fuel, setFuel] = useState<Fuel>(defaultFuel)
+  const [experience, setExperience] = useState<'free' | 'story'>('free')
   const [manualStoryId, setManualStoryId] = useState<StoryChapterId>()
   const [on, setOn] = useState(false)
   const [paused, setPaused] = useState(false)
@@ -148,6 +168,16 @@ export function App() {
               gear: shift.to,
               shiftFrom: shift.from,
               shiftProgress,
+              gearboxIsolateActive: options.gearboxIsolateActive,
+              washerCommand: options.washerCommand,
+              washerFault: options.washerFault,
+              hoodOpen: options.hoodOpen,
+              doorsOpen: options.doorsOpen,
+              bootOpen: options.bootOpen,
+              brakeLevel: options.brakeLevel,
+              brakeAbs: options.brakeAbs,
+              steerDeg: options.steerDeg,
+              suspensionBump: options.suspensionBump,
             },
           }
         },
@@ -253,9 +283,17 @@ export function App() {
   function setMode(mode: Mode) {
     setManualStoryId(undefined)
     endLesson()
-    change({ mode, camera: defaultCamera(mode, options.vehicleScope) })
+    const isMicro = ['injection', 'combustion', 'flow', 'isolated'].includes(mode)
+    const nextVehicleScope = isMicro ? false : options.vehicleScope
+    change({
+      didactic: false,
+      mode,
+      vehicleScope: nextVehicleScope,
+      ...(isMicro ? { vehicleView: 'overview' as const } : {}),
+      camera: defaultCamera(mode, nextVehicleScope),
+    })
     if (mode === 'flow') {
-      change({ vehicleScope: false, vehicleView: 'overview', particles: Math.max(.6, options.particles) })
+      change({ didactic: false, vehicleScope: false, vehicleView: 'overview', particles: Math.max(.6, options.particles) })
       setPane('telemetry')
       inspectOpening(options.cylinder)
     }
@@ -265,30 +303,147 @@ export function App() {
     if (mode === 'combustion' && (!on || paused)) inspectIgnition(options.cylinder, flameInspectionAge)
   }
 
-  function toggleVehicleScope() {
+  function selectLevel(level: ExplorationLevel) {
+    setExperience('free')
     setManualStoryId(undefined)
     endLesson()
-    const vehicleScope = !options.vehicleScope
-    const mode = vehicleScope ? 'assembly' : options.mode
-    change({ vehicleScope, mode, camera: defaultCamera(mode, vehicleScope), vehicleView: 'overview' })
-    if (vehicleScope) setVehicleView('overview')
+    if (level === 'car') {
+      const mode: Mode = options.vehicleScope && carStructureModes.includes(options.mode) ? options.mode : 'assembly'
+      change({
+        didactic: false,
+        vehicleScope: true,
+        mode,
+        vehicleView: options.vehicleScope ? options.vehicleView : 'overview',
+        camera: 'vehicle',
+        cameraRevision: options.cameraRevision + 1,
+      })
+      setPane('parts')
+      return
+    }
+    if (level === 'engine') {
+      const mode: Mode = structureModes.includes(options.mode) ? options.mode : 'cutaway'
+      change({
+        didactic: false,
+        vehicleScope: false,
+        vehicleView: 'overview',
+        mode,
+        camera: 'studio',
+        cameraRevision: options.cameraRevision + 1,
+      })
+      return
+    }
+    if (!options.didactic && !cylinderModes.includes(options.mode)) {
+      change({
+        didactic: true,
+        mode: 'cutaway',
+        vehicleScope: false,
+        vehicleView: 'overview',
+        camera: 'studio',
+        cameraRevision: options.cameraRevision + 1,
+        particles: Math.max(.85, options.particles),
+        oilStage: 'all',
+      })
+      setPane('telemetry')
+    }
+  }
+
+  function switchExperience(next: 'free' | 'story') {
+    setExperience(next)
+    if (next === 'story') {
+      selectStoryChapter(storyChapters[0].id)
+    } else {
+      setManualStoryId(undefined)
+    }
   }
 
   function setVehicleView(vehicleView: VehicleView) {
     setManualStoryId(undefined)
     endLesson()
-    change({ vehicleView, ...(vehicleView === 'lubrication' ? { mode: 'xray' as const, camera: 'studio' as const, oilStage: 'all' as const } : {}), selected: vehicleView === 'overview' ? 'radiator' : vehicleSystems[vehicleView].parts[0] })
+    change({
+      didactic: false,
+      vehicleScope: true,
+      vehicleView,
+      ...(vehicleView === 'exterior' ? { mode: 'assembly' as const, camera: 'vehicle' as const, cameraRevision: options.cameraRevision + 1 } : {}),
+      ...(vehicleView === 'lubrication' ? { mode: 'xray' as const, camera: 'studio' as const, oilStage: 'all' as const } : {}),
+      ...(vehicleView === 'washer' ? { mode: 'xray' as const, camera: 'vehicle' as const, cameraRevision: options.cameraRevision + 1, washerCommand: options.washerCommand ?? 'front', washerFault: options.washerFault ?? 'none' } : {}),
+      ...(vehicleView === 'brakes' ? { mode: 'xray' as const, camera: 'vehicle' as const, cameraRevision: options.cameraRevision + 1, brakeLevel: options.brakeLevel ?? 0.45, brakeAbs: options.brakeAbs ?? true } : {}),
+      ...(vehicleView === 'chassis' ? { mode: 'assembly' as const, camera: 'vehicle' as const, cameraRevision: options.cameraRevision + 1 } : {}),
+      selected: vehicleView === 'overview' ? 'radiator' : vehicleView === 'washer' ? 'washerPump' : vehicleView === 'exterior' ? 'carBody' : vehicleSystems[vehicleView].parts[0],
+    })
     setPane('parts')
+  }
+
+  function resetAll() {
+    playback.current = undefined
+    cues.current = []
+    synth.silence()
+    setGuide(undefined)
+    setInTransition(false)
+    setStepProgress(0)
+    setExperience('free')
+    setManualStoryId(undefined)
+    setOn(false)
+    setPaused(false)
+    setPedalDown(false)
+    setTarget(spec.idleRpm)
+    setLiveRpm(0)
+    setRate(.01)
+    setFuel(defaultFuel)
+    setTiming(defaultTiming)
+    setGear('1')
+    setShifting(false)
+    shiftState.current = { to: '1', elapsed: 1, duration: .92 }
+    simulation.current = { angle: initialAngle, rpm: 0, sampleTime: 0 }
+    setAngle(initialAngle)
+    setPane('telemetry')
+    setDialog(undefined)
+    setNavigation(defaultNavigation)
+    cameraNavigation.current?.navigate(defaultNavigation)
+    setOptions(o => ({ ...initialOptions, cameraRevision: o.cameraRevision + 1 }))
+  }
+
+  function toggleDidacticView() {
+    const next = !options.didactic
+    setManualStoryId(undefined)
+    endLesson()
+    if (next) {
+      change({
+        didactic: true,
+        mode: 'cutaway',
+        vehicleScope: false,
+        vehicleView: 'overview',
+        camera: 'studio',
+        cameraRevision: options.cameraRevision + 1,
+        particles: Math.max(.85, options.particles),
+        oilStage: 'all',
+      })
+      setPane('telemetry')
+      if (!on || paused) {
+        if (sound) enableSound()
+        simulation.current.rpm = spec.idleRpm
+        simulation.current.sampleTime = 0
+        setLiveRpm(spec.idleRpm)
+        setTarget(spec.idleRpm)
+        setRate(.05)
+        setOn(true)
+        setPaused(false)
+      }
+    } else {
+      change({ didactic: false, oilHighlight: false, camera: 'studio', cameraRevision: options.cameraRevision + 1 })
+    }
   }
 
   function selectStoryChapter(id: StoryChapterId) {
     const chapter = storyChapters.find(item => item.id === id)
     if (!chapter) return
+    setExperience('story')
     setManualStoryId(id)
     endLesson()
     const { target: t } = chapter
     const nextCylinder = t.cylinder ?? options.cylinder
     change({
+      didactic: Boolean(t.didactic),
+      stripHousing: Boolean(t.stripHousing),
       mode: t.mode,
       vehicleScope: t.vehicleScope,
       vehicleView: t.vehicleView,
@@ -299,6 +454,7 @@ export function App() {
       oilHighlight: Boolean(t.oilHighlight),
       oilStage: t.oilHighlight ? 'all' : options.oilStage,
       systemFlows: true,
+      particles: Math.max(.85, options.particles),
     })
     if (t.mode === 'injection' && (!on || paused)) inspectPulse(nextCylinder)
     if (t.mode === 'combustion' && (!on || paused)) inspectIgnition(nextCylinder, flameInspectionAge)
@@ -308,6 +464,7 @@ export function App() {
       simulation.current.rpm = spec.idleRpm
       simulation.current.sampleTime = 0
       setLiveRpm(spec.idleRpm)
+      if (t.didactic || t.stripHousing) setRate(.05)
       setOn(true)
       setPaused(false)
     }
@@ -437,6 +594,7 @@ export function App() {
 
   function visit(lesson: Lesson, index: number, restart = false) {
     setManualStoryId(undefined)
+    change({ didactic: false })
     const steps = stepsFor(lesson, timing)
     const next = steps[index]
     const part = next && findPart(next.kind, lesson === 'cycle' ? options.cylinder : 1)
@@ -567,6 +725,8 @@ export function App() {
   const burning = sinceIgnition < burnDuration
   const activeStoryChapter = (manualStoryId && storyChapters.find(item => item.id === manualStoryId))
     ?? resolveStoryChapter(options, guide)
+  const activeLevel = resolveExplorationLevel(options)
+  const activeScale = levelMeta[activeLevel]
 
   return <>
     <header className="topbar">
@@ -576,6 +736,9 @@ export function App() {
           <span>Simulador <strong>SCe</strong></span>
         </div>
         <nav aria-label="Ferramentas do simulador">
+          <button type="button" className="top-button top-reset" onClick={resetAll} title="Voltar ao início de tudo">
+            <RotateCcw size={15} /> Reiniciar
+          </button>
           <button className="top-button" onClick={() => setDialog('reference')}><CircleHelp size={17} /> Ficha técnica</button>
           <button className="top-button" onClick={() => setDialog('settings')}><Settings2 size={17} /> Ajustes</button>
         </nav>
@@ -597,60 +760,209 @@ export function App() {
 
       <div className="workspace">
         <div className="viewer">
-          <div className="mode-bar" aria-label="Modo de visualização">
-            {modes.map(({ id, label }, i) => {
-              const Icon = modeIcons[i]
-              return <button type="button" data-mode={id} key={id} aria-pressed={options.mode === id} onClick={() => setMode(id)}><Icon size={16} /> <span>{label}</span></button>
-            })}
-            <button type="button" data-mode="systems" aria-pressed={options.vehicleScope} onClick={toggleVehicleScope}><Network size={16} /> <span>Sistemas</span></button>
+          <div className="nav-header">
+            <div className="experience-switch" role="group" aria-label="Modo de experiência">
+              <button
+                type="button"
+                aria-pressed={experience === 'free'}
+                onClick={() => switchExperience('free')}
+              >
+                <Compass size={15} /> Exploração livre
+              </button>
+              <button
+                type="button"
+                aria-pressed={experience === 'story'}
+                onClick={() => switchExperience('story')}
+              >
+                <BookOpen size={15} /> Storytelling
+              </button>
+            </div>
+
+            {experience === 'free' && !guide && (
+              <div className="scale-switch" role="group" aria-label="Escala de visualização">
+                <button type="button" data-level="car" aria-pressed={activeLevel === 'car'} onClick={() => selectLevel('car')}>
+                  <Car size={14} /> <span>1 · Carro</span>
+                </button>
+                <button type="button" data-level="engine" aria-pressed={activeLevel === 'engine'} onClick={() => selectLevel('engine')}>
+                  <Cpu size={14} /> <span>2 · Motor</span>
+                </button>
+                <button type="button" data-level="cylinder" aria-pressed={activeLevel === 'cylinder'} onClick={() => selectLevel('cylinder')}>
+                  <Eye size={14} /> <span>3 · Cilindro</span>
+                </button>
+              </div>
+            )}
           </div>
-          {options.vehicleScope && !guide && <div className="systems-bar">
-            <label className="camera-select">
-              <select aria-label="Sistema do veículo" value={options.vehicleView}
-                onChange={event => setVehicleView(event.target.value as VehicleView)}>
-                <option value="overview">Visão geral</option>
-                {(Object.keys(vehicleSystems) as VehicleSystem[]).map(id => <option key={id} value={id}>{vehicleSystems[id].label}</option>)}
-              </select><ChevronDown size={14} />
-            </label>
-            {options.vehicleView === 'lubrication' && !options.oilHighlight && <label className="camera-select"><select aria-label="Etapa da lubrificação" value={options.oilStage ?? 'all'} onChange={e => change({ oilStage: e.target.value as OilStage | 'all' })}>
-              <option value="all">Circuito completo</option>
-              {Object.entries(oilStages).map(([id, stage]) => <option key={id} value={id}>{stage.label}</option>)}
-            </select></label>}
-            {['assembly', 'cutaway', 'xray'].includes(options.mode) && options.vehicleView !== 'lubrication' && (
-              <button type="button" className="secondary systems-toggle" aria-pressed={options.systemFlows !== false}
-                onClick={() => change({ systemFlows: options.systemFlows === false })}>
-                Fluxos 3D
-              </button>
-            )}
-            {(!on || paused) && (
-              <button type="button" className="systems-run" onClick={() => on ? runOrPause() : power()}>
-                <Play size={13} /> {on ? 'Retomar fluxos' : 'Animar fluxos'}
-              </button>
-            )}
-            <span>{system?.route ?? 'Combustível dourado · Ar azul · Escape quente → fumaça na ponteira · Arrefecimento'}</span>
-            {options.vehicleScope && options.vehicleView === 'lubrication' && ['assembly','cutaway','xray'].includes(options.mode) && <div className="oil-legend">
-              <strong>Circuito de óleo</strong><p>Azul · aspiração pelo pescador<br/>Âmbar · distribuição sob pressão<br/>Verde · retorno ao cárter por gravidade</p>
-              <small>Galerias e velocidade ilustrativas. Ligue o motor para acompanhar o fluxo.</small>
-            </div>}
-          </div>}
-          {showsOil(options) && !guide && <div className="oil-controls">
-            <button type="button" className="secondary" aria-pressed={!!options.oilHighlight}
-              onClick={() => change({ oilHighlight: !options.oilHighlight })}>Destacar óleo</button>
-            {options.oilHighlight ? <label>Mostrar <select aria-label="Etapa da lubrificação" value={options.oilStage ?? 'all'}
-              onChange={e => change({ oilStage: e.target.value as OilStage | 'all' })}>
-              <option value="all">Circuito completo</option>
-              {Object.entries(oilStages).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
-            </select></label> : null}
-            <span>Azul · cárter à bomba　 Âmbar · distribuição　 Verde · retorno</span>
-          </div>}
+
+          {experience === 'free' && !guide && (
+            <div className="subnav-bar" aria-label="Opções do nível atual">
+              {activeLevel === 'car' && (
+                <>
+                  <div className="subnav-car-lead">
+                    <label className="camera-select">
+                      <select aria-label="Sistema do veículo" value={options.vehicleView}
+                        onChange={event => setVehicleView(event.target.value as VehicleView)}>
+                        <option value="overview">Visão geral</option>
+                        {(Object.keys(vehicleSystems) as VehicleSystem[]).map(id => <option key={id} value={id}>{vehicleSystems[id].label}</option>)}
+                      </select><ChevronDown size={14} />
+                    </label>
+                    <button
+                      type="button"
+                      className="secondary systems-toggle"
+                      aria-pressed={options.vehicleView === 'exterior'}
+                      onClick={() => setVehicleView(options.vehicleView === 'exterior' ? 'overview' : 'exterior')}
+                    >
+                      <Car size={14} /> Carro externo
+                    </button>
+                  </div>
+                  <div className="subnav-pills" role="group" aria-label="Estilo visual do carro">
+                    {carStructureModes.map(id => {
+                      const item = modes.find(m => m.id === id)!
+                      const Icon = modeIconsById[id]
+                      return (
+                        <button type="button" key={id} data-mode={id} aria-pressed={options.mode === id} onClick={() => setMode(id)}>
+                          <Icon size={14} /> <span>{item.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="subnav-extras">
+                    {options.vehicleView === 'lubrication' && (
+                      <label className="camera-select">
+                        <select aria-label="Etapa da lubrificação" value={options.oilStage ?? 'all'} onChange={e => change({ oilStage: e.target.value as OilStage | 'all' })}>
+                          <option value="all">Circuito completo</option>
+                          {Object.entries(oilStages).map(([id, stage]) => <option key={id} value={id}>{stage.label}</option>)}
+                        </select><ChevronDown size={14} />
+                      </label>
+                    )}
+                    {['assembly', 'cutaway', 'xray'].includes(options.mode) && options.vehicleView !== 'lubrication' && (
+                      <button type="button" className="secondary systems-toggle" aria-pressed={options.systemFlows !== false}
+                        onClick={() => change({ systemFlows: options.systemFlows === false })}>
+                        Fluxos 3D
+                      </button>
+                    )}
+                    <button type="button" className="secondary systems-toggle" aria-pressed={Boolean(options.stripHousing)}
+                      onClick={() => change({ stripHousing: !options.stripHousing })}>
+                      Sem carcaça
+                    </button>
+                    {(!on || paused) && (
+                      <button type="button" className="systems-run" onClick={() => on ? runOrPause() : power()}>
+                        <Play size={13} /> {on ? 'Retomar fluxos' : 'Animar fluxos'}
+                      </button>
+                    )}
+                  </div>
+                  {options.vehicleView === 'lubrication' && ['assembly','cutaway','xray'].includes(options.mode) && (
+                    <div className="oil-legend">
+                      <strong>Circuito de óleo</strong>
+                      <span>Azul · aspiração · Âmbar · pressão · Verde · retorno ao cárter</span>
+                    </div>
+                  )}
+                </>
+              )}
+
+              {activeLevel === 'engine' && (
+                <>
+                  <div className="subnav-pills" role="group" aria-label="Vista do motor">
+                    {structureModes.map(id => {
+                      const item = modes.find(m => m.id === id)!
+                      const Icon = modeIconsById[id]
+                      return (
+                        <button type="button" key={id} data-mode={id} aria-pressed={options.mode === id} onClick={() => setMode(id)}>
+                          <Icon size={14} /> <span>{item.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="subnav-extras">
+                    <button type="button" className="secondary systems-toggle" aria-pressed={Boolean(options.stripHousing)}
+                      onClick={() => change({ stripHousing: !options.stripHousing })}>
+                      Sem carcaça
+                    </button>
+                    <button type="button" className="secondary systems-toggle" aria-pressed={options.gasFuelFlows !== false}
+                      onClick={() => change({ gasFuelFlows: options.gasFuelFlows === false })}>
+                      Gases e combustível
+                    </button>
+                    {showsOil(options) && (
+                      <button type="button" className="secondary systems-toggle" aria-pressed={!!options.oilHighlight}
+                        onClick={() => change({ oilHighlight: !options.oilHighlight })}>
+                        Destacar óleo
+                      </button>
+                    )}
+                    {showsOil(options) && options.oilHighlight && (
+                      <label className="camera-select">
+                        <select aria-label="Etapa da lubrificação" value={options.oilStage ?? 'all'}
+                          onChange={e => change({ oilStage: e.target.value as OilStage | 'all' })}>
+                          <option value="all">Circuito completo</option>
+                          {Object.entries(oilStages).map(([id, s]) => <option key={id} value={id}>{s.label}</option>)}
+                        </select><ChevronDown size={14} />
+                      </label>
+                    )}
+                  </div>
+                </>
+              )}
+
+              {activeLevel === 'cylinder' && (
+                <>
+                  <div className="subnav-pills" role="group" aria-label="Inspeção do cilindro">
+                    <button type="button" data-mode="didactic" aria-pressed={Boolean(options.didactic)} onClick={() => !options.didactic && toggleDidacticView()}>
+                      <Eye size={14} /> <span>Corte didático</span>
+                    </button>
+                    {cylinderModes.map(id => {
+                      const item = modes.find(m => m.id === id)!
+                      const Icon = modeIconsById[id]
+                      return (
+                        <button type="button" key={id} data-mode={id} aria-pressed={!options.didactic && options.mode === id} onClick={() => setMode(id)}>
+                          <Icon size={14} /> <span>{item.label}</span>
+                        </button>
+                      )
+                    })}
+                  </div>
+                  <div className="subnav-extras">
+                    {options.mode !== 'isolated' && (
+                      <>
+                        <button type="button" className="secondary systems-toggle" aria-pressed={Boolean(options.stripHousing)}
+                          onClick={() => change({ stripHousing: !options.stripHousing })}>
+                          Sem carcaça
+                        </button>
+                        <button type="button" className="secondary systems-toggle" aria-pressed={options.gasFuelFlows !== false}
+                          onClick={() => change({ gasFuelFlows: options.gasFuelFlows === false })}>
+                          Gases e combustível
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+
           <section ref={stage} className={`stage${guide ? ' guided' : ''}`} data-testid="stage" data-state={status} data-mode={options.mode}
-            data-scope={options.vehicleScope ? 'vehicle' : 'engine'} aria-label="Visualizador 3D">
+            data-scope={options.vehicleScope ? 'vehicle' : 'engine'} data-didactic={options.didactic ? 'true' : 'false'}
+            data-housing={options.stripHousing ? 'stripped' : 'full'} data-gas-fuel-flows={options.gasFuelFlows === false ? 'hidden' : 'visible'}
+            data-level={activeLevel} data-experience={experience} aria-label="Visualizador 3D">
             <div className="stage-grid" aria-hidden="true" />
             <div ref={labels} className="labels-layer" />
             <div className="stage-top">
               <div className="view-readout">
-                <span>{guide && step ? lessonMeta[guide.lesson].title : tint.label}</span>
-                <small>{guide && step ? `Etapa ${guide.index + 1} de ${lessonSteps.length} · ${step.title}` : options.vehicleScope ? system?.label ?? 'Cofre e assoalho' : tint.detail}</small>
+                <span>
+                  {guide && step
+                    ? lessonMeta[guide.lesson].title
+                    : experience === 'story'
+                      ? `Capítulo ${activeStoryChapter.number} · ${levelMeta[activeStoryChapter.level].scale}`
+                      : options.didactic
+                        ? 'Micro · Corte didático 3D'
+                        : `${activeScale.scale} · ${tint.label}`}
+                </span>
+                <small>
+                  {guide && step
+                    ? `Etapa ${guide.index + 1} de ${lessonSteps.length} · ${step.title}`
+                    : options.stripHousing
+                      ? 'Sem carcaça · apenas peças internas em ação'
+                      : options.vehicleScope
+                        ? system?.label ?? 'Cofre e assoalho'
+                        : options.didactic
+                          ? `Cilindro ${options.cylinder} · Válvulas, gasolina, fumaça e óleo`
+                          : tint.detail}
+                </small>
               </div>
               <div className="stage-tools">
                 <label className="camera-select" title="Posição da câmera">
@@ -673,7 +985,7 @@ export function App() {
             {status !== 'ready' && <div className="stage-empty" role="status">
               {status === 'loading' ? 'Preparando o motor 3D…' : status === 'lost' ? 'Aguardando a recuperação da sessão WebGL…' : 'WebGL 2 indisponível neste navegador.'}
             </div>}
-            {!guide && options.mode === 'flow' && <div className="mode-overlay combustion-note">
+            {!options.didactic && !guide && options.mode === 'flow' && <div className="mode-overlay combustion-note">
               <strong>Cilindro {options.cylinder} · {currentCylinder.stroke.name} · {Math.floor(currentCylinder.phase)}°</strong>
               <p>Você ouve só o cilindro {options.cylinder}. Em 0,01×, acompanhe a marca de cada som.</p>
               <p>Pistão {currentCylinder.phase % 360 < 180 ? 'descendo' : 'subindo'} · Escape {format(currentCylinder.exhaust * 1000, 2)} mm</p>
@@ -696,7 +1008,7 @@ export function App() {
                 <button className="secondary" onClick={() => { change({ vehicleScope: true }); setVehicleView('lubrication') }}>Ver lubrificação</button>
               </div>
             </div>}
-            {!guide && options.mode === 'combustion' && <div className="mode-overlay combustion-note" style={{ '--phase': burning ? '#ffad54' : currentCylinder.stroke.color } as CSSProperties}>
+            {!options.didactic && !guide && options.mode === 'combustion' && <div className="mode-overlay combustion-note" style={{ '--phase': burning ? '#ffad54' : currentCylinder.stroke.color } as CSSProperties}>
               <strong>Cilindro {options.cylinder} · {sparking ? 'Centelha' : burning ? 'Frente de chama' : currentCylinder.stroke.name}</strong>
               <p>{sparking ? 'A vela acende a mistura comprimida.' : burning ? 'A chama se espalha a partir da vela.' : currentCylinder.stroke.help}</p>
               <div className="inspection-actions">
@@ -705,7 +1017,7 @@ export function App() {
                 <button className="secondary" onClick={() => setMode('flow')}>Ver escape</button>
               </div>
             </div>}
-            {!guide && options.mode === 'injection' && <div className="mode-overlay injection-note" style={{ '--phase': fuelTint } as CSSProperties}>
+            {!options.didactic && !guide && options.mode === 'injection' && <div className="mode-overlay injection-note" style={{ '--phase': fuelTint } as CSSProperties}>
               <strong>Injetor {options.cylinder} · {injectionPulse(currentCylinder.phase, timing) > 0 ? 'Pulverizando' : 'Fechado'}</strong>
               <p>{mixtureInflow(currentCylinder.phase, currentCylinder.intake, timing) > .01
                 ? 'Mistura entrando no cilindro pelas válvulas de admissão.'
@@ -715,8 +1027,8 @@ export function App() {
                 <button type="button" className="secondary" onClick={() => seek(wrap(firingAngle(options.cylinder) + valveWindow('intake', timing).center, 720))}>Ver mistura entrar</button>
               </div>
             </div>}
-            {!guide && options.mode === 'exploded' && <div className="mode-overlay"><Range label="Desmontagem" value={options.explosion * 100} max={100} display={`${Math.round(options.explosion * 100)}%`} onChange={value => change({ explosion: value / 100 })} compact /></div>}
-            {!guide && options.mode === 'xray' && <div className="mode-overlay"><Range label="Transparência" value={Math.round((1 - options.opacity) * 100)} min={5} max={95} display={`${Math.round((1 - options.opacity) * 100)}%`} onChange={value => change({ opacity: 1 - value / 100 })} compact /></div>}
+            {!options.didactic && !guide && options.mode === 'exploded' && <div className="mode-overlay"><Range label="Desmontagem" value={options.explosion * 100} max={100} display={`${Math.round(options.explosion * 100)}%`} onChange={value => change({ explosion: value / 100 })} compact /></div>}
+            {!options.didactic && !guide && options.mode === 'xray' && <div className="mode-overlay"><Range label="Transparência" value={Math.round((1 - options.opacity) * 100)} min={5} max={95} display={`${Math.round((1 - options.opacity) * 100)}%`} onChange={value => change({ opacity: 1 - value / 100 })} compact /></div>}
             <div className="stage-foot">
               <div className="camera-dock">
                 <div className="camera-modes" role="group" aria-label="Navegação da câmera">
@@ -738,127 +1050,223 @@ export function App() {
               <span className="axis" aria-hidden="true"><i /><i /><i /><b>X</b><b>Y</b><b>Z</b></span>
             </div>
           </section>
-          {options.vehicleScope && options.vehicleView === 'drivetrain' && !guide && (
+          {options.didactic && !guide && (
+            <DidacticBar
+              angle={angle}
+              rpm={liveRpm}
+              cylinder={options.cylinder}
+              timing={timing}
+              fuel={fuel}
+              highlightOil={Boolean(options.oilHighlight)}
+              stripHousing={Boolean(options.stripHousing)}
+              showGasFuelFlows={options.gasFuelFlows !== false}
+              onToggleOil={() => change({ oilHighlight: !options.oilHighlight })}
+              onToggleHousing={() => change({ stripHousing: !options.stripHousing })}
+              onToggleGasFuelFlows={() => change({ gasFuelFlows: options.gasFuelFlows === false })}
+              onInspectPhase={phase => seek(wrap(firingAngle(options.cylinder) + phase, 720))}
+              onClose={() => change({ didactic: false, oilHighlight: false, camera: 'studio', cameraRevision: options.cameraRevision + 1 })}
+            />
+          )}
+          {!options.didactic && options.vehicleScope && options.vehicleView === 'drivetrain' && !guide && (
             <GearboxControl
               gear={gear}
               shifting={shifting}
               rpm={on && !paused ? liveRpm : target}
               fuel={fuel}
+              isolateActive={Boolean(options.gearboxIsolateActive)}
+              hideCase={Boolean(options.gearboxHideCase)}
+              slowMo={on && !paused && rate <= .05}
               onShift={shiftGear}
+              onToggleIsolate={() => change({
+                gearboxIsolateActive: !options.gearboxIsolateActive,
+                ...(!options.gearboxIsolateActive ? { mode: 'xray' as const } : {}),
+              })}
+              onToggleHideCase={() => change({ gearboxHideCase: !options.gearboxHideCase })}
+              onToggleSlowMo={() => {
+                if (on && !paused && rate <= .05) {
+                  setRate(.25)
+                } else {
+                  if (sound) enableSound()
+                  simulation.current.rpm = spec.idleRpm
+                  simulation.current.sampleTime = 0
+                  setLiveRpm(spec.idleRpm)
+                  setTarget(spec.idleRpm)
+                  setRate(.01)
+                  setOn(true)
+                  setPaused(false)
+                }
+              }}
+              onFocusGearbox={() => change({ camera: 'vehicle', cameraRevision: options.cameraRevision + 1 })}
               onOpenGuide={() => visit('gearbox', 0, true)}
             />
           )}
-          <section className={`lesson-panel${guide ? ' is-guided' : ''}`} aria-label="Aprender com o motor">
-            {guide && step && activePart ? (
-              <div className="guide-shell">
-                <div className="guide-head">
-                  <div className="guide-identity">
-                    <span className="guide-name">{lessonMeta[guide.lesson].title}</span>
-                    <span className="guide-counter">Etapa {guide.index + 1} de {lessonSteps.length}</span>
-                    <span className="guide-state" data-transitioning={inTransition ? 'true' : 'false'}>
-                      {inTransition ? 'Em transição' : 'Repetindo etapa'}
-                    </span>
+          {!options.didactic && options.vehicleScope && options.vehicleView === 'exterior' && !guide && (
+            <ExteriorControl
+              hoodOpen={Boolean(options.hoodOpen)}
+              doorsOpen={Boolean(options.doorsOpen)}
+              bootOpen={Boolean(options.bootOpen)}
+              steerDeg={options.steerDeg ?? 0}
+              onToggleHood={() => change({ hoodOpen: !options.hoodOpen })}
+              onToggleDoors={() => change({ doorsOpen: !options.doorsOpen })}
+              onToggleBoot={() => change({ bootOpen: !options.bootOpen })}
+              onSteer={steerDeg => change({ steerDeg })}
+              onFocusPart={partId => {
+                change({ selected: partId, hoodOpen: true })
+                setPane('parts')
+                requestAnimationFrame(() => cameraNavigation.current?.focusSelected())
+              }}
+            />
+          )}
+          {!options.didactic && options.vehicleScope && options.vehicleView === 'brakes' && !guide && (
+            <BrakesControl
+              brakeLevel={options.brakeLevel ?? 0.45}
+              brakeAbs={options.brakeAbs ?? true}
+              onBrakeLevel={brakeLevel => change({ brakeLevel })}
+              onToggleAbs={() => change({ brakeAbs: !(options.brakeAbs ?? true) })}
+              onFocusPart={partId => {
+                change({ selected: partId })
+                setPane('parts')
+                requestAnimationFrame(() => cameraNavigation.current?.focusSelected())
+              }}
+            />
+          )}
+          {!options.didactic && options.vehicleScope && options.vehicleView === 'chassis' && !guide && (
+            <SuspensionSteeringControl
+              steerDeg={options.steerDeg ?? 0}
+              suspensionBump={Boolean(options.suspensionBump)}
+              onSteer={steerDeg => change({ steerDeg })}
+              onToggleBump={() => change({ suspensionBump: !options.suspensionBump })}
+              onFocusPart={partId => {
+                change({ selected: partId })
+                setPane('parts')
+                requestAnimationFrame(() => cameraNavigation.current?.focusSelected())
+              }}
+            />
+          )}
+          {!options.didactic && options.vehicleScope && options.vehicleView === 'washer' && !guide && (
+            <WasherControl
+              command={options.washerCommand ?? 'front'}
+              fault={options.washerFault ?? 'none'}
+              angle={angle}
+              onCommand={washerCommand => change({ washerCommand })}
+              onFault={washerFault => change({ washerFault })}
+              onFocusPart={partId => {
+                change({ selected: partId })
+                setPane('parts')
+                requestAnimationFrame(() => cameraNavigation.current?.focusSelected())
+              }}
+            />
+          )}
+          {!guide && experience === 'story' ? (
+            <StoryNav
+              chapter={activeStoryChapter}
+              fuel={fuel}
+              onSelectChapter={selectStoryChapter}
+              onOpenGuide={lesson => visit(lesson, 0, true)}
+              onSwitchToFree={() => switchExperience('free')}
+            />
+          ) : (
+            <section className={`lesson-panel${guide ? ' is-guided' : ''}`} aria-label="Aprender com o motor">
+              {guide && step && activePart ? (
+                <div className="guide-shell">
+                  <div className="guide-head">
+                    <div className="guide-identity">
+                      <span className="guide-name">{lessonMeta[guide.lesson].title}</span>
+                      <span className="guide-counter">Etapa {guide.index + 1} de {lessonSteps.length}</span>
+                      <span className="guide-state" data-transitioning={inTransition ? 'true' : 'false'}>
+                        {inTransition ? 'Em transição' : 'Repetindo etapa'}
+                      </span>
+                    </div>
+                    <div className="guide-utilities">
+                      <button type="button" className="guide-switch" onClick={() => visit(guide.lesson === 'cycle' ? 'drive' : guide.lesson === 'drive' ? 'gearbox' : 'drive', 0, true)}>
+                        {guide.lesson === 'cycle' ? 'Da partida ao movimento' : guide.lesson === 'drive' ? 'Câmbio e marchas' : 'Da partida ao movimento'}
+                      </button>
+                      <button type="button" className="secondary guide-utility" onClick={() => visit(guide.lesson, 0, true)}>
+                        <RotateCcw size={14} /> Voltar ao início
+                      </button>
+                      <button type="button" className="secondary guide-exit" onClick={endLesson}>
+                        <X size={14} /> Sair do guia
+                      </button>
+                    </div>
                   </div>
-                  <div className="guide-utilities">
-                    <button type="button" className="guide-switch" onClick={() => visit(guide.lesson === 'cycle' ? 'drive' : guide.lesson === 'drive' ? 'gearbox' : 'drive', 0, true)}>
-                      {guide.lesson === 'cycle' ? 'Da partida ao movimento' : guide.lesson === 'drive' ? 'Câmbio e marchas' : 'Da partida ao movimento'}
-                    </button>
-                    <button type="button" className="secondary guide-utility" onClick={() => visit(guide.lesson, 0, true)}>
-                      <RotateCcw size={14} /> Voltar ao início
-                    </button>
-                    <button type="button" className="secondary guide-exit" onClick={endLesson}>
-                      <X size={14} /> Sair do guia
-                    </button>
+                  <div className="guide-progress" aria-hidden="true">
+                    <i style={{ width: `${((guide.index + 1) / lessonSteps.length) * 100}%` }} />
                   </div>
-                </div>
-                <div className="guide-progress" aria-hidden="true">
-                  <i style={{ width: `${((guide.index + 1) / lessonSteps.length) * 100}%` }} />
-                </div>
-                <div className="guide-body">
-                  <div className="guide-main">
-                    <div className="guide-copy">
-                      <h2 className="guide-title">{step.title}</h2>
-                      <p className="guide-observe">{step.text}</p>
-                      <div className="functional-path" aria-label="Relação funcional">
-                        {step.drive ? (
-                          <><span>{step.drive.source}</span><b aria-hidden="true">→</b><strong>{step.drive.pathLabel}</strong><b aria-hidden="true">→</b><span>{step.drive.responder}</span></>
-                        ) : (
-                          <><span>{connections[activePart.kind][0]}</span><b aria-hidden="true">→</b><strong>{activePart.name}</strong><b aria-hidden="true">→</b><span>{connections[activePart.kind][1]}</span></>
-                        )}
+                  <div className="guide-body">
+                    <div className="guide-main">
+                      <div className="guide-copy">
+                        <h2 className="guide-title">{step.title}</h2>
+                        <p className="guide-observe">{step.text}</p>
+                        <div className="functional-path" aria-label="Relação funcional">
+                          {step.drive ? (
+                            <><span>{step.drive.source}</span><b aria-hidden="true">→</b><strong>{step.drive.pathLabel}</strong><b aria-hidden="true">→</b><span>{step.drive.responder}</span></>
+                          ) : (
+                            <><span>{connections[activePart.kind][0]}</span><b aria-hidden="true">→</b><strong>{activePart.name}</strong><b aria-hidden="true">→</b><span>{connections[activePart.kind][1]}</span></>
+                          )}
+                        </div>
+                      </div>
+                      <div className="guide-controls">
+                        <button type="button" className="secondary" disabled={guide.index === 0} onClick={() => visit(guide.lesson, guide.index - 1)}>
+                          <ChevronLeft size={15} /> Anterior
+                        </button>
+                        <button type="button" className="secondary" onClick={() => visit(guide.lesson, guide.index, true)}>
+                          <RefreshCw size={14} /> Repetir etapa
+                        </button>
+                        <button type="button" className="guide-primary" disabled={guide.index === lessonSteps.length - 1} onClick={() => visit(guide.lesson, guide.index + 1)}>
+                          Próximo <ChevronRight size={16} />
+                        </button>
                       </div>
                     </div>
-                    <div className="guide-controls">
-                      <button type="button" className="secondary" disabled={guide.index === 0} onClick={() => visit(guide.lesson, guide.index - 1)}>
-                        <ChevronLeft size={15} /> Anterior
-                      </button>
-                      <button type="button" className="secondary" onClick={() => visit(guide.lesson, guide.index, true)}>
-                        <RefreshCw size={14} /> Repetir etapa
-                      </button>
-                      <button type="button" className="guide-primary" disabled={guide.index === lessonSteps.length - 1} onClick={() => visit(guide.lesson, guide.index + 1)}>
-                        Próximo <ChevronRight size={16} />
-                      </button>
+                    <div className="guide-diagram">
+                      <LessonDetail
+                        kind={activePart.kind}
+                        family={family?.title}
+                        cylinder={currentCylinder}
+                        angle={angle}
+                        disengaged={step.drive?.clutch === 'disengaging' || step.drive?.clutch === 'disengaged'}
+                        progress={guide.lesson !== 'cycle' ? stepProgress : undefined}
+                        gear={step.drive?.gear}
+                      />
                     </div>
                   </div>
-                  <div className="guide-diagram">
-                    <LessonDetail
-                      kind={activePart.kind}
-                      family={family?.title}
-                      cylinder={currentCylinder}
-                      angle={angle}
-                      disengaged={step.drive?.clutch === 'disengaging' || step.drive?.clutch === 'disengaged'}
-                      progress={guide.lesson !== 'cycle' ? stepProgress : undefined}
-                      gear={step.drive?.gear}
-                    />
-                  </div>
                 </div>
-              </div>
-            ) : (
-              <>
-                <div className="lesson-actions">
-                  <strong>Aprender com o motor</strong>
-                  <button type="button" className="secondary" disabled={!parts.length} onClick={() => visit('cycle', 0, true)}>Ciclo de um cilindro</button>
-                  <button type="button" className="secondary" disabled={!parts.length} onClick={() => visit('drive', 0, true)}>Da partida ao movimento</button>
-                  <button type="button" className="secondary" disabled={!parts.length} onClick={() => visit('gearbox', 0, true)}>Câmbio e marchas</button>
-                  {options.teaching && <button type="button" className="secondary" onClick={endLesson}>Sair da demonstração</button>}
-                </div>
-                {options.teaching && activePart && <div className="lesson-detail">
-                  <strong>{activePart.name}</strong>
-                  <p>{activePart.role}</p>
-                  {family && <p>{family.explanation}</p>}
-                  <div className="functional-path" aria-label="Relação funcional">
-                    <span>{connections[activePart.kind][0]}</span><b aria-hidden="true">→</b><strong>{activePart.name}</strong><b aria-hidden="true">→</b><span>{connections[activePart.kind][1]}</span>
+              ) : (
+                <>
+                  <div className="lesson-actions">
+                    <strong>Aprender com o motor</strong>
+                    <button type="button" className="secondary" disabled={!parts.length} onClick={() => visit('cycle', 0, true)}>Ciclo de um cilindro</button>
+                    <button type="button" className="secondary" disabled={!parts.length} onClick={() => visit('drive', 0, true)}>Da partida ao movimento</button>
+                    <button type="button" className="secondary" disabled={!parts.length} onClick={() => visit('gearbox', 0, true)}>Câmbio e marchas</button>
+                    {options.teaching && <button type="button" className="secondary" onClick={endLesson}>Sair da demonstração</button>}
                   </div>
-                  {['battery','starter','powerLines','alternator'].includes(activePart.kind) && <small>{activePart.kind === 'alternator'
-                    ? 'Recarga · alternador → positivo da bateria. Retorno pelo negativo e massa.'
-                    : 'Partida · positivo da bateria → arranque → massa do motor → negativo da bateria.'} Pontos mostram a corrente convencional. Retorno pela estrutura esquemático.</small>}
-                  <LessonDetail kind={activePart.kind} family={family?.title} cylinder={currentCylinder} angle={angle} disengaged={false} />
-                  <div className="lesson-actions">{family?.parts.filter(k => k !== activePart.kind).map(kind => {
-                    const related = findPart(kind)
-                    return related && <button type="button" className="secondary" key={kind} onClick={() => demonstrate(related)}>{related.name}</button>
-                  })}</div>
-                </div>}
-              </>
-            )}
-          </section>
-          <StoryNav
-            chapter={activeStoryChapter}
-            options={options}
-            fuel={fuel}
-            gear={gear}
-            on={on}
-            paused={paused}
-            activePart={activePart}
-            guide={guide}
-            onSelectChapter={selectStoryChapter}
-          />
+                  {options.teaching && activePart && <div className="lesson-detail">
+                    <strong>{activePart.name}</strong>
+                    <p>{activePart.role}</p>
+                    {family && <p>{family.explanation}</p>}
+                    <div className="functional-path" aria-label="Relação funcional">
+                      <span>{connections[activePart.kind][0]}</span><b aria-hidden="true">→</b><strong>{activePart.name}</strong><b aria-hidden="true">→</b><span>{connections[activePart.kind][1]}</span>
+                    </div>
+                    {['battery','starter','powerLines','alternator'].includes(activePart.kind) && <small>{activePart.kind === 'alternator'
+                      ? 'Recarga · alternador → positivo da bateria. Retorno pelo negativo e massa.'
+                      : 'Partida · positivo da bateria → arranque → massa do motor → negativo da bateria.'} Pontos mostram a corrente convencional. Retorno pela estrutura esquemático.</small>}
+                    <LessonDetail kind={activePart.kind} family={family?.title} cylinder={currentCylinder} angle={angle} disengaged={false} />
+                    <div className="lesson-actions">{family?.parts.filter(k => k !== activePart.kind).map(kind => {
+                      const related = findPart(kind)
+                      return related && <button type="button" className="secondary" key={kind} onClick={() => demonstrate(related)}>{related.name}</button>
+                    })}</div>
+                  </div>}
+                </>
+              )}
+            </section>
+          )}
           <section className="transport" aria-label="Controles de simulação">
             <div className="transport-actions">
               <button className={`power ${on ? 'online' : ''}`} onClick={power}><Power size={17} /> {on ? 'Desligar' : 'Ligar motor'}</button>
               <IconButton label={paused ? 'Retomar simulação' : 'Pausar simulação'} onClick={runOrPause}>{paused ? <Play size={17} /> : <Pause size={17} />}</IconButton>
               <IconButton label={sound ? 'Silenciar áudio sintético' : 'Ativar áudio sintético'} pressed={sound} onClick={toggleSound}>{sound ? <Volume2 size={17} /> : <VolumeX size={17} />}</IconButton>
             </div>
-            <div className="transport-sliders">
-              <Range label="Volume do motor" value={volume * 100} max={100} display={`${Math.round(volume * 100)}%`} onChange={value => setVolume(value / 100)} compact />
+            <div className={`transport-sliders${on ? ' is-running' : ''}`}>
+              {on && <Range label="Volume do motor" value={volume * 100} max={100} display={`${Math.round(volume * 100)}%`} onChange={value => setVolume(value / 100)} compact />}
               <Range label="RPM alvo" value={pedalDown ? effectiveTarget : target} max={spec.rpmLimit}
                 display={`${format(pedalDown ? effectiveTarget : target)} rpm`} onChange={value => { setPedalDown(false); setTarget(value) }} />
               <Range label="Ângulo manual" value={Math.floor(angle)} max={720} display={`${Math.floor(angle)}°`} onChange={value => { if (guide) endLesson(); seek(value) }} />
@@ -868,9 +1276,11 @@ export function App() {
                 {playbackRates.map(r => <option key={r} value={r}>{String(r).replace('.', ',')}×</option>)}
               </select><ChevronDown size={14} /></span>
             </label>
-            <Pedals available={on && !paused} held={pedalDown} hold={setPedalDown}
-              tap={() => setTarget(value => Math.min(spec.rpmLimit, Math.max(spec.idleRpm, value) + 500))}
-              release={() => { setPedalDown(false); setTarget(spec.idleRpm) }} />
+            {on && (
+              <Pedals available={on && !paused} held={pedalDown} hold={setPedalDown}
+                tap={() => setTarget(value => Math.min(spec.rpmLimit, Math.max(spec.idleRpm, value) + 500))}
+                release={() => { setPedalDown(false); setTarget(spec.idleRpm) }} />
+            )}
           </section>
         </div>
 
@@ -902,11 +1312,15 @@ export function App() {
         <p>Renault Sandero 2018 brasileiro · B4D HS (B4D 401) · BR10DE HighSpec Flex Fuel X52</p>
         <dl className="readouts">
           <div><dt>Diâmetro × curso</dt><dd>71 × 84,1 mm</dd></div>
-          <div><dt>Taxa de compressão</dt><dd>12:1</dd></div>
+          <div><dt>Taxa de compressão</dt><dd>12:1 (B4D HS)</dd></div>
           <div><dt>Potência de catálogo</dt><dd>{spec.ethanol.powerCv} / {spec.gasoline.powerCv} cv a {format(spec.peakPowerRpm)} rpm</dd></div>
           <div><dt>Torque máximo</dt><dd>10,5 / 10,2 kgfm a 3.500 rpm</dd></div>
-          <div><dt>Distribuição</dt><dd>DOHC, 12V, dupla fase variável</dd></div>
-          <div><dt>Alimentação</dt><dd>Injeção multiponto sequencial</dd></div>
+          <div><dt>Distribuição</dt><dd>DOHC, 12V, corrente, dupla fase variável</dd></div>
+          <div><dt>Câmbio</dt><dd>Manual JH3 · 5 marchas (4,09 / 2,24 / 1,39 / 1,03 / 0,82 · Ré 3,53) · dif. 4,93:1</dd></div>
+          <div><dt>Dimensões (C × L × A)</dt><dd>4.060 × 1.733 × 1.536 mm · entre-eixos 2.590 mm</dd></div>
+          <div><dt>Freios</dt><dd>Discos ventilados 258 mm (D) / Tambores 203 mm (T) · ABS + EBD</dd></div>
+          <div><dt>Direção</dt><dd>Eletro-hidráulica · diâmetro de giro 10,6 m</dd></div>
+          <div><dt>Suspensão</dt><dd>McPherson (D) · Eixo de torção (T) · pneus 185/65 R15</dd></div>
         </dl>
         <p>Valores de etanol e gasolina, respectivamente. O gráfico segue o catálogo brasileiro a {format(spec.peakPowerRpm)} rpm. O manual de 2018 lista {format(spec.manualPowerRpm)} rpm e registra avanço inicial de {spec.initialTiming}° ± 2°.</p>
         <p>Os ângulos das válvulas, a pressão e as curvas fora dos picos são aproximações didáticas.</p>

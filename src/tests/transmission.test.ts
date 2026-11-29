@@ -2,6 +2,7 @@ import { expect, it } from 'vitest'
 import { Assembly } from '../engine/components/assembly'
 import { buildVehicle } from '../engine/components/vehicle'
 import {
+  activeGearComponents,
   finalDriveRatio,
   forwardGears,
   gearboxKinematics,
@@ -9,6 +10,7 @@ import {
   gearRadii,
   gears,
   reverseIdlerAxis,
+  shifterLeverPose,
   transmissionMetrics,
 } from '../engine/kinematics/transmission'
 import { engineState } from '../engine/kinematics/mechanism'
@@ -102,4 +104,40 @@ it('anima embreagem, luvas sincronizadoras, intermediária da ré e semieixos du
   expect(guideSteps).toHaveLength(8)
   expect(guideSteps[0].drive?.gear).toBe('N')
   expect(guideSteps[7].drive?.gear).toBe('R')
+})
+
+it('isola apenas as engrenagens da marcha engatada e move a alavanca em H conectada ao câmbio', () => {
+  expect(activeGearComponents('1')).toEqual({ forwardGear: '1', sleeve: '12', reverse: false, neutralDemo: false })
+  expect(activeGearComponents('5')).toEqual({ forwardGear: '5', sleeve: '5', reverse: false, neutralDemo: false })
+  expect(activeGearComponents('R')).toEqual({ forwardGear: undefined, sleeve: undefined, reverse: true, neutralDemo: false })
+  expect(activeGearComponents('N').neutralDemo).toBe(true)
+
+  const lever1 = shifterLeverPose({ gear: '1', shiftProgress: 1 })
+  const leverR = shifterLeverPose({ gear: 'R', shiftProgress: 1 })
+  const leverCross = shifterLeverPose({ gear: 'R', fromGear: '1', shiftProgress: .50 })
+  expect(lever1).toEqual({ lateral: -1, foreAft: 1 })
+  expect(leverR).toEqual({ lateral: 1, foreAft: -1 })
+  expect(leverCross.foreAft).toBe(0)
+
+  const assembly = new Assembly()
+  buildVehicle(assembly)
+  expect(assembly.parts.some(p => p.info.kind === 'gearShifter')).toBe(true)
+
+  const state = engineState(120, defaultTiming)
+  const synchro = assembly.parts.find(p => p.info.kind === 'synchro')!
+  const reverseIdler = assembly.parts.find(p => p.info.kind === 'reverseIdler')!
+
+  // In 1st gear isolated: only sleeve 1/2 stays visible, reverse idler hides!
+  synchro.pose?.(synchro.object, state, defaultTiming, { progress: 1, transition: 1, entering: false, gear: '1', shiftProgress: 1, gearboxIsolateActive: true })
+  reverseIdler.pose?.(reverseIdler.object, state, defaultTiming, { progress: 1, transition: 1, entering: false, gear: '1', shiftProgress: 1, gearboxIsolateActive: true })
+  const visibleSleeves1 = synchro.object.children.slice(1).filter(c => c.visible)
+  expect(visibleSleeves1).toHaveLength(1)
+  expect(reverseIdler.object.children[1].visible).toBe(false)
+
+  // In Reverse isolated: all 3 forward sleeves hide and reverse idler stays visible!
+  synchro.pose?.(synchro.object, state, defaultTiming, { progress: 1, transition: 1, entering: false, gear: 'R', shiftProgress: 1, gearboxIsolateActive: true })
+  reverseIdler.pose?.(reverseIdler.object, state, defaultTiming, { progress: 1, transition: 1, entering: false, gear: 'R', shiftProgress: 1, gearboxIsolateActive: true })
+  const visibleSleevesR = synchro.object.children.slice(1).filter(c => c.visible)
+  expect(visibleSleevesR).toHaveLength(0)
+  expect(reverseIdler.object.children[1].visible).toBe(true)
 })

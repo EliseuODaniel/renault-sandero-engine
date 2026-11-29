@@ -5,6 +5,7 @@ import { engineState } from '../engine/kinematics/mechanism'
 import { cylinderIds, deck, valveSeat } from '../engine/specifications/b4d'
 import { defaultTiming, firingAngle, injectionPulse, injectionWindow, phaseAngle, valveWindow } from '../engine/timing/cycle'
 import { createFuelSpray } from '../scene/effects/fuel'
+import { createGases } from '../scene/effects/gases'
 import type { SceneOptions } from '../scene/view'
 
 it('emite um único jato por vez, da ponta do injetor para o duto a montante das válvulas', () => {
@@ -59,4 +60,28 @@ it('repete uma janela de injeção por cilindro a cada duas voltas do virabrequi
     expect(transitions).toHaveLength(2)
     expect(transitions[1] - transitions[0]).toBe(720)
   }
+})
+
+it('oculta completamente fluxos de gases e combustível quando gasFuelFlows está desligado', () => {
+  const scene = new T.Scene()
+  const fuel = createFuelSpray(scene)
+  const gases = createGases(scene)
+  const { start, duration } = injectionWindow(defaultTiming)
+  const state = engineState(firingAngle(1) + start + duration / 2, defaultTiming)
+  const options: SceneOptions = {
+    mode: 'cutaway', cylinder: 1, opacity: .2, explosion: 0, selected: '',
+    labels: false, quality: 'auto', particles: 1, camera: 'fuel', cameraRevision: 0,
+    vehicleView: 'overview', vehicleScope: false, gasFuelFlows: true,
+  }
+  fuel.update(state, defaultTiming, options, 1)
+  gases.update(state, defaultTiming, options, 1)
+  const jets = scene.children.filter((child): child is T.Points => child instanceof T.Points && child.name === 'port-spray')
+  const gasCloud = scene.getObjectByName('cylinder-gases')!
+  expect(jets.some(jet => jet.visible)).toBe(true)
+  expect(gasCloud.visible).toBe(true)
+
+  fuel.update(state, defaultTiming, { ...options, gasFuelFlows: false }, 1)
+  gases.update(state, defaultTiming, { ...options, gasFuelFlows: false }, 1)
+  expect(jets.some(jet => jet.visible)).toBe(false)
+  expect(gasCloud.visible).toBe(false)
 })

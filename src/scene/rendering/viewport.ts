@@ -11,6 +11,7 @@ import { buildDistribution } from '../../engine/components/drivetrain'
 import { buildExterior } from '../../engine/components/exterior'
 import type { PartInfo, PartKind } from '../../engine/components/catalog'
 import { buildVehicle } from '../../engine/components/vehicle'
+import { onSanderoExteriorLoaded } from '../../engine/components/sandero-body'
 import { vehicleSystems, type VehicleView } from '../../engine/components/vehicle-systems'
 import { clearShapeCache } from '../../engine/geometry/shapes'
 import type { EngineState } from '../../engine/kinematics/mechanism'
@@ -21,6 +22,8 @@ import { addStudio } from '../lighting/studio'
 import { createFuelSpray } from '../effects/fuel'
 import { createCurrent } from '../effects/current'
 import { createDriveFlows } from '../effects/drive-flows'
+import { createChassisFlows } from '../effects/chassis-flows'
+import { createWasherFlows } from '../effects/washer-flows'
 import { createLubrication } from '../effects/lubrication'
 import { createGases } from '../effects/gases'
 import { makeCamera } from '../camera/orbit'
@@ -117,6 +120,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const gases = createGases(scene)
   const currentFlow = createCurrent(scene)
   const driveFlows = createDriveFlows(scene)
+  const chassisFlows = createChassisFlows(scene)
+  const washerFlows = createWasherFlows(scene)
   const oil = createLubrication(scene)
   const fuel = createFuelSpray(scene)
   const inspectable = engine.parts.filter(p => p.section !== 'cap' || p.info.kind === 'chamber')
@@ -124,11 +129,24 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const index = new Map(engine.parts.map(p => [p.info.id, p]))
   const visibleMeshes: T.Mesh[] = []
   const originals = new Map<T.Mesh, T.Material>()
-  for (const part of engine.parts) part.object.traverse(object => {
-    if (object instanceof T.Mesh) {
-      object.userData.owner = part
-      originals.set(object, object.material)
+  function registerPartMeshes() {
+    for (const part of engine.parts) part.object.traverse(object => {
+      if (object instanceof T.Mesh && !originals.has(object)) {
+        object.userData.owner = part
+        originals.set(object, object.material)
+      }
+    })
+  }
+  registerPartMeshes()
+  const offSanderoLoaded = onSanderoExteriorLoaded(() => {
+    registerPartMeshes()
+    for (const kind of ['carBody', 'carEngineBay', 'carInterior'] as const) {
+      const part = engine.parts.find(p => p.info.kind === kind)
+      if (part) vehiclePlanes.set(part.info.id, new T.Plane(new T.Vector3(-1, 0, 0), 0))
     }
+    if (previous) applyOptions(previous)
+    needsShadow = true
+    needsRender = true
   })
 
   let pipeline: { composer: EffectComposer, dispose: () => void } | undefined
@@ -151,7 +169,9 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
 
   const labelTargets = ['piston-1', 'piston-2', 'piston-3', 'crank', 'intakecam', 'chain', 'manifold', 'cover', 'rail',
     'injector-1', 'injector-2', 'injector-3', 'radiator', 'expansionTank', 'airbox', 'airfilter', 'fuelTank',
-    'fuelPump', 'coldStart', 'battery', 'starter', 'ecu', 'clutch', 'transmission', 'muffler']
+    'fuelPump', 'coldStart', 'battery', 'starter', 'ecu', 'clutch', 'transmission', 'gearShifter', 'muffler',
+    'washerTank', 'washerPump', 'washerFuse', 'washerNozzles', 'carBody', 'carEngineBay', 'carInterior', 'carWheels',
+    'brakeBooster', 'absModule', 'frontBrakes', 'rearBrakes', 'frontSuspension', 'rearSuspension', 'steeringSystem']
   const labels = labelTargets.flatMap(id => {
     const part = index.get(id)
     if (!part) return []
@@ -282,10 +302,21 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const partBounds = new T.Box3()
   const explode = new T.Vector3()
   const nearby = new Set(['plug', 'head', 'chamber', 'piston', 'liner', 'intake', 'exhaust', 'spring', 'tappet', 'rod'])
+  const didacticSolid = new Set<PartKind>(['piston', 'pin', 'rod', 'rings', 'intake', 'exhaust', 'spring', 'tappet', 'plug', 'injector', 'crank', 'intakecam', 'exhaustcam', 'rail', 'oilpump'])
+  const activeWorkingParts = new Set<PartKind>([
+    'piston', 'rings', 'pin', 'rod', 'crank', 'flywheel', 'bearings',
+    'intakecam', 'exhaustcam', 'lobe', 'intake', 'exhaust', 'tappet', 'spring',
+    'chain', 'sprocket', 'phaser', 'guide',
+    'plug', 'coil', 'injector', 'rail',
+    'oilpump', 'chainjet', 'belt', 'pulley', 'alternator', 'water',
+    'fuelPump', 'airfilter', 'fan', 'starter', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'gearShifter', 'axle', 'battery',
+    'washerPump', 'washerFuse', 'washerLines', 'washerNozzles', 'carWheels',
+    'brakeBooster', 'absModule', 'frontBrakes', 'rearBrakes', 'frontSuspension', 'rearSuspension', 'steeringSystem',
+  ])
   const fuelView = new Set(['rail', 'injector', 'manifold', 'throttle', 'head', 'intake', 'liner', 'piston', 'chamber', 'plug', 'block'])
   const installedEngine = new Set<PartKind>(['block', 'head', 'sump', 'cover', 'timingcover'])
-  const xrayInternal = new Set<PartKind>(['fuelPump', 'airfilter', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'starter', 'alternator', 'thermostat', 'water', 'oilpump', 'rail', 'injector'])
-  const sectionable = new Set<PartKind>(['radiator', 'expansionTank', 'airbox', 'fuelTank', 'coldStart', 'battery', 'transmission', 'resonator', 'muffler'])
+  const xrayInternal = new Set<PartKind>(['fuelPump', 'airfilter', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'gearShifter', 'starter', 'alternator', 'thermostat', 'water', 'oilpump', 'rail', 'injector', 'washerPump', 'washerFuse', 'washerNozzles', 'carWheels', 'brakeBooster', 'absModule', 'brakeLines', 'frontBrakes', 'rearBrakes', 'frontSuspension', 'rearSuspension', 'steeringSystem'])
+  const sectionable = new Set<PartKind>(['radiator', 'expansionTank', 'airbox', 'fuelTank', 'coldStart', 'battery', 'transmission', 'resonator', 'muffler', 'washerTank', 'carBody', 'carEngineBay', 'carInterior'])
   const vehiclePlanes = new Map(engine.parts.filter(part => part.section === 'vehicle' && sectionable.has(part.info.kind)).map(part => [
     part.info.id, new T.Plane(new T.Vector3(-1, 0, 0), partBounds.setFromObject(part.root).getCenter(labelPoint).x),
   ]))
@@ -297,9 +328,11 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     visibleMeshes.length = 0
     const injection = options.mode === 'injection'
     const combustion = options.mode === 'combustion'
+    const didactic = Boolean(options.didactic) && !options.guideVisual
+    const stripHousing = Boolean(options.stripHousing) && !options.guideVisual && options.mode !== 'isolated'
     const vehicle = options.vehicleScope
     const focusedParts = vehicle ? systemParts(options.vehicleView) : undefined
-    const cut = options.mode === 'cutaway' || combustion
+    const cut = options.mode === 'cutaway' || combustion || didactic
     const guide = options.guideVisual
     const guideFocus = guide ? new Set<PartKind>(guide.focusParts) : undefined
     const guideReveal = guide?.revealParts ? new Set<PartKind>(guide.revealParts) : undefined
@@ -307,12 +340,31 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     for (const part of engine.parts) {
       const { root, section, exterior, info } = part
       const isolated = options.mode === 'isolated' && options.selected === info.id
+      const isBodyOnly = info.kind === 'carBody' || info.kind === 'carEngineBay' || info.kind === 'carInterior'
+      if (isBodyOnly && !(vehicle && options.vehicleView === 'exterior') && !isolated) {
+        root.visible = false
+        continue
+      }
+      // Keep cabin interior visible in Montado / Explodida, and hide in Corte técnico / Raio X so internal mechanics stay clean!
+      if (info.kind === 'carInterior' && !isolated && (options.mode === 'cutaway' || options.mode === 'xray')) {
+        root.visible = false
+        continue
+      }
+      if (info.kind === 'carWheels' && !(vehicle && (options.vehicleView === 'exterior' || options.vehicleView === 'chassis')) && !isolated) {
+        root.visible = false
+        continue
+      }
+      if (info.kind === 'transmission' && vehicle && options.vehicleView === 'drivetrain' && options.gearboxHideCase && !options.guideVisual && !isolated) {
+        root.visible = false
+        continue
+      }
       const focus = !focusedParts || focusedParts.includes(info.kind)
       const vehiclePart = section === 'vehicle'
       const clip = cut ? vehiclePart ? vehiclePlanes.get(info.id) : section === 'clip' ? engine.sectionPlane : undefined : undefined
       const reveal = vehicle && (info.kind === 'airbox' && (options.selected === 'airfilter' || options.vehicleView === 'intake')
         || info.kind === 'fuelTank' && (options.selected === 'fuelPump' || options.vehicleView === 'fuel')
-        || info.kind === 'transmission' && (options.selected === 'clutch' || options.selected === 'flywheel' || options.vehicleView === 'drivetrain'))
+        || info.kind === 'transmission' && (options.selected === 'clutch' || options.selected === 'flywheel' || options.vehicleView === 'drivetrain')
+        || info.kind === 'washerTank' && (options.selected === 'washerPump' || options.vehicleView === 'washer'))
       if (guide) {
         const isFocus = guideFocus!.has(info.kind) && section !== 'cap'
         const isReveal = !!guideReveal?.has(info.kind) && section !== 'cap'
@@ -325,6 +377,49 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         part.object.traverse(object => {
           if (!(object instanceof T.Mesh)) return
           object.material = appearance(originals.get(object)!, clip, fade, opacity)
+          object.castShadow = !fade && !originals.get(object)!.transparent
+          if (root.visible) visibleMeshes.push(object)
+        })
+        continue
+      }
+      if (didactic) {
+        if (vehiclePart) {
+          root.visible = false
+          continue
+        }
+        const sameCylinder = info.index == null || info.index === options.cylinder
+        if (stripHousing) {
+          root.visible = activeWorkingParts.has(info.kind) && section !== 'cap'
+          const fade = !sameCylinder || !didacticSolid.has(info.kind) && info.kind !== 'lobe' && info.kind !== 'chain' && info.kind !== 'sprocket' && info.kind !== 'phaser'
+          const opacity = highlightOil ? .14 : .24
+          part.object.traverse(object => {
+            if (!(object instanceof T.Mesh)) return
+            object.material = appearance(originals.get(object)!, undefined, fade, opacity)
+            object.castShadow = !fade && !originals.get(object)!.transparent
+            if (root.visible) visibleMeshes.push(object)
+          })
+          continue
+        }
+        const isSolid = didacticSolid.has(info.kind) && sameCylinder && section !== 'cap'
+        root.visible = section !== 'cap' && !(cut && section === 'hide')
+        const fade = !isSolid
+        const opacity = highlightOil ? .06 : info.kind === 'sump' ? .14 : info.kind === 'block' || info.kind === 'head' || info.kind === 'liner' ? .11 : .15
+        part.object.traverse(object => {
+          if (!(object instanceof T.Mesh)) return
+          object.material = appearance(originals.get(object)!, clip, fade, opacity)
+          object.castShadow = !fade && !originals.get(object)!.transparent
+          if (root.visible) visibleMeshes.push(object)
+        })
+        continue
+      }
+      if (stripHousing) {
+        const allowPart = activeWorkingParts.has(info.kind) && section !== 'cap'
+        root.visible = allowPart && (vehiclePart ? vehicle && focus : (!vehicle || focus || options.vehicleView === 'overview'))
+        const fade = Boolean(highlightOil) && !['oilpump', 'bearings', 'chainjet', 'crank'].includes(info.kind)
+        const opacity = .22
+        part.object.traverse(object => {
+          if (!(object instanceof T.Mesh)) return
+          object.material = appearance(originals.get(object)!, undefined, fade, opacity)
           object.castShadow = !fade && !originals.get(object)!.transparent
           if (root.visible) visibleMeshes.push(object)
         })
@@ -396,6 +491,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   canvas.addEventListener('webglcontextrestored', restored)
 
   let last = performance.now(), frameId = 0, average = 1 / 60, frames = 0
+  let hingeAnimUntil = 0
   let previousAngle: number | undefined
   let previousTiming: Timing | undefined
   let previousProgress: number | undefined
@@ -431,16 +527,46 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     const changed = previous == null || previous.mode !== mode || previous.selected !== options.selected
       || previous.teaching !== options.teaching || previous.oilHighlight !== options.oilHighlight || previous.opacity !== options.opacity || previous.cylinder !== options.cylinder
       || previous.vehicleView !== options.vehicleView || previous.vehicleScope !== options.vehicleScope
-      || previous.systemFlows !== options.systemFlows || previous.gear !== options.gear
+      || previous.systemFlows !== options.systemFlows || previous.gasFuelFlows !== options.gasFuelFlows || previous.gear !== options.gear
+      || previous.gearboxIsolateActive !== options.gearboxIsolateActive || previous.gearboxHideCase !== options.gearboxHideCase
+      || previous.didactic !== options.didactic || previous.stripHousing !== options.stripHousing
+      || previous.washerCommand !== options.washerCommand || previous.washerFault !== options.washerFault
+      || previous.hoodOpen !== options.hoodOpen || previous.doorsOpen !== options.doorsOpen || previous.bootOpen !== options.bootOpen
+      || previous.brakeLevel !== options.brakeLevel || previous.brakeAbs !== options.brakeAbs
+      || previous.steerDeg !== options.steerDeg || previous.suspensionBump !== options.suspensionBump
       || previous.guideVisual?.stepIndex !== options.guideVisual?.stepIndex
       || !!previous.guideVisual !== !!options.guideVisual
+    if (previous != null && (previous.hoodOpen !== options.hoodOpen || previous.doorsOpen !== options.doorsOpen || previous.bootOpen !== options.bootOpen)) {
+      hingeAnimUntil = now + 1150
+    }
     if (changed) applyOptions(options)
-    const poseChanged = changed || previousAngle !== state.angle || previousTiming !== timing
+    const washerVisible = Boolean(options.vehicleScope && options.vehicleView === 'washer' && !options.guideVisual)
+    const washerAnimating = washerVisible && ((options.washerCommand ?? 'front') !== 'off' || Boolean(options.washerFault && options.washerFault !== 'none'))
+    const hingeAnimating = now < hingeAnimUntil
+    const brakesAnimating = Boolean(options.vehicleScope && options.vehicleView === 'brakes' && !options.guideVisual && (options.brakeLevel ?? 0) > 0.02)
+    const chassisAnimating = Boolean(options.vehicleScope && (options.vehicleView === 'chassis' || options.vehicleView === 'exterior') && !options.guideVisual && (Boolean(options.suspensionBump) || (options.vehicleView === 'chassis' && options.systemFlows !== false)))
+    const effectiveMotion: GuideMotion = {
+      ...currentMotion,
+      ...(washerVisible ? {
+        washerCommand: options.washerCommand ?? 'front',
+        washerFault: options.washerFault ?? 'none',
+        washerPhase: state.angle + (now / 1000) * 140,
+      } : {}),
+      hoodOpen: options.hoodOpen,
+      doorsOpen: options.doorsOpen,
+      bootOpen: options.bootOpen,
+      brakeLevel: options.brakeLevel,
+      brakeAbs: options.brakeAbs,
+      steerDeg: options.steerDeg,
+      suspensionBump: options.suspensionBump,
+      chassisTime: now / 1000,
+    }
+    const poseChanged = changed || washerAnimating || hingeAnimating || brakesAnimating || chassisAnimating || previousAngle !== state.angle || previousTiming !== timing
       || previousProgress !== currentMotion.progress || previousTransition !== currentMotion.transition
       || (currentMotion.shiftProgress != null && currentMotion.shiftProgress < 1)
     if (poseChanged) {
       updateLobes(timing)
-      for (const part of engine.parts) if (part.root.visible) part.pose?.(part.object, state, timing, currentMotion)
+      for (const part of engine.parts) if (part.root.visible) part.pose?.(part.object, state, timing, effectiveMotion)
       previousAngle = state.angle
       previousTiming = timing
       previousProgress = currentMotion.progress
@@ -461,6 +587,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       needsShadow = true
     }
     if (previous == null || previous.mode !== mode || previous.cameraRevision !== options.cameraRevision || previous.vehicleScope !== options.vehicleScope
+      || previous.didactic !== options.didactic
+      || (options.didactic && previous.cylinder !== options.cylinder)
       || previous.guideVisual?.stepIndex !== options.guideVisual?.stepIndex
       || (options.guideVisual && previous.camera !== options.camera)
       || (mode === 'isolated' && previous.selected !== options.selected)
@@ -470,9 +598,12 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       controls.maxDistance = options.vehicleScope || mode === 'isolated' ? 13 : 2.8
       const userChangedPreset = previous != null && previous.camera !== options.camera
         && previous.guideVisual?.stepIndex === options.guideVisual?.stepIndex
+        && previous.didactic === options.didactic
       if (options.guideVisual && !userChangedPreset) {
         const { target, direction, distance } = options.guideVisual.cameraFocus
         rig.focusAt(target, direction, distance)
+      } else if (options.didactic && !userChangedPreset) {
+        rig.focusAt([cylinderX(options.cylinder), .105, .004], [-.44, .10, .89], .60)
       } else if (mode === 'isolated' && index.has(options.selected)) {
         bounds.setFromObject(index.get(options.selected)!.root)
         if (!bounds.isEmpty()) rig.focus(bounds, options.camera)
@@ -480,6 +611,16 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         rig.frame(options.camera, .51, new T.Vector3(cylinderX(options.cylinder), .217, .084))
       } else if (mode === 'combustion' || mode === 'flow' && !options.vehicleScope) {
         rig.frame(options.camera, .40, new T.Vector3(cylinderX(options.cylinder), deck - .014, .002))
+      } else if (options.vehicleScope && options.vehicleView === 'drivetrain' && !userChangedPreset) {
+        rig.focusAt([.22, .08, -.34], [.58, .32, .75], camera.aspect >= 1.4 ? 1.52 : 2.02)
+      } else if (options.vehicleScope && options.vehicleView === 'exterior' && !userChangedPreset) {
+        rig.focusAt([0, .30, -1.36], [.68, .26, .69], camera.aspect >= 1.4 ? 5.55 : 7.2)
+      } else if (options.vehicleScope && options.vehicleView === 'washer' && !userChangedPreset) {
+        rig.focusAt([-.02, .25, -.46], [.26, .46, .85], camera.aspect >= 1.4 ? 1.72 : 2.30)
+      } else if (options.vehicleScope && options.vehicleView === 'brakes' && !userChangedPreset) {
+        rig.focusAt([.15, .04, -1.15], [.72, .42, .56], camera.aspect >= 1.4 ? 4.20 : 5.60)
+      } else if (options.vehicleScope && options.vehicleView === 'chassis' && !userChangedPreset) {
+        rig.focusAt([0, .06, -1.15], [.66, .34, .67], camera.aspect >= 1.4 ? 4.35 : 5.80)
       } else if (options.vehicleScope) {
         bounds.makeEmpty()
         const focus = systemParts(options.vehicleView)
@@ -495,7 +636,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         rig.frame(options.camera, separated ? 1.77 : 1.16, new T.Vector3(0, separated ? .146 : .122, 0))
       }
     }
-    needsRender ||= needsShadow || previous !== options || currentMotion.entering
+    needsRender ||= needsShadow || washerAnimating || hingeAnimating || brakesAnimating || chassisAnimating || previous !== options || currentMotion.entering
       || (currentMotion.shiftProgress != null && currentMotion.shiftProgress < 1)
     previous = options
     studio.platform.visible = !options.vehicleScope && mode !== 'exploded' && mode !== 'isolated' && mode !== 'injection'
@@ -533,8 +674,10 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       ?? (circuit === 'alternator' ? 'charge' : ['starter','battery','powerLines'].includes(circuit ?? '') ? 'start' : circuit ? 'charge' : undefined)
     currentFlow(electricMode, state.angle)
     driveFlows.update(state.angle, currentMotion, options)
+    chassisFlows.update(options, now / 1000)
+    washerFlows.update(state.angle, options, now / 1000, camera)
     oil(showsOil(options), state.angle, oilSystem || options.oilHighlight ? options.oilStage ?? 'all' : 'all',
-      !!options.oilHighlight)
+      Boolean(options.oilHighlight || oilSystem), state, options.didactic ? options.cylinder : options.stripHousing ? 0 : undefined)
     gases.update(state, timing, options, ratio)
     fuel.update(state, timing, options, ratio)
     camera.updateMatrixWorld()
@@ -553,6 +696,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   callbacks.status('ready')
 
   function dispose() {
+    offSanderoLoaded()
     cancelAnimationFrame(frameId)
     observer.disconnect()
     controls.removeEventListener('change', cameraChanged)

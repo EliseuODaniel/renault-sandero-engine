@@ -3,6 +3,30 @@ import type { PartKind } from './catalog'
 type System = { label: string, route: string, parts: readonly PartKind[] }
 
 export const vehicleSystems = {
+  exterior: {
+    label: 'Carro inteiro (exterior)',
+    route: 'Carroceria 5 portas (4,06 m) com capô/portas articulados → cofre e interior reais → rodas 185/65 R15, freios e suspensão',
+    parts: [
+      'carBody', 'carEngineBay', 'carInterior', 'carWheels',
+      'radiator', 'fan', 'expansionTank', 'coolantLines',
+      'airbox', 'battery', 'transmission', 'clutch', 'axle',
+      'fuelTank', 'fuelPump', 'fuelLine',
+      'exhaustPipe', 'resonator', 'muffler',
+      'washerTank', 'washerPump', 'washerNozzles',
+      'brakeBooster', 'absModule', 'frontBrakes', 'rearBrakes',
+      'frontSuspension', 'rearSuspension', 'steeringSystem',
+    ],
+  },
+  brakes: {
+    label: 'Freios (ABS / EBD)',
+    route: 'Pedal → servo-freio a vácuo → cilindro mestre (DOT 4) → módulo ABS/EBD → discos ventilados (258 mm) e tambores (203 mm)',
+    parts: ['brakeBooster', 'absModule', 'brakeLines', 'frontBrakes', 'rearBrakes', 'axle'],
+  },
+  chassis: {
+    label: 'Suspensão e direção',
+    route: 'Volante → coluna → cremalheira + eletrobomba eletro-hidráulica → mangas de eixo · McPherson dianteira + eixo de torção traseiro',
+    parts: ['steeringSystem', 'frontSuspension', 'rearSuspension', 'frontBrakes', 'axle', 'carWheels'],
+  },
   lubrication: {
     label: 'Lubrificação',
     route: 'Cárter → pescador → bomba → filtragem e troca de calor → mancais, comandos e corrente → cárter',
@@ -30,13 +54,18 @@ export const vehicleSystems = {
   },
   drivetrain: {
     label: 'Transmissão',
-    route: 'Volante → embreagem → eixo primário → engrenagens e luvas → eixo secundário → diferencial → semieixos',
-    parts: ['transmission', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'flywheel', 'axle', 'starter'],
+    route: 'Alavanca em H → cabos/trambulador → garfos e luvas → volante → embreagem → primário → engrenagem ativa → secundário → diferencial → semieixos',
+    parts: ['gearShifter', 'transmission', 'clutch', 'inputShaft', 'outputShaft', 'synchro', 'reverseIdler', 'differential', 'flywheel', 'axle', 'starter'],
   },
   exhaust: {
     label: 'Escapamento',
     route: 'Coletor no cabeçote → catalisador → silenciosos → ponteira',
     parts: ['exhaustmanifold', 'catalyst', 'exhaustPipe', 'resonator', 'muffler'],
+  },
+  washer: {
+    label: 'Lavador do para-brisa',
+    route: 'Bateria → Fusível F15 (15 A) → bomba bidirecional sob a churrasqueira → válvula desviadora → mangueiras → esguichos',
+    parts: ['battery', 'washerFuse', 'washerTank', 'washerPump', 'washerLines', 'washerNozzles'],
   },
 } as const satisfies Record<string, System>
 

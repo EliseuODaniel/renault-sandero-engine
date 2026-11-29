@@ -1,25 +1,28 @@
 import * as T from 'three'
 import { add, bolt, box, cylinder, extrude, housing, roundRect, sleeve, teeth, tube } from '../geometry/shapes'
-import { forwardGears, gearboxKinematics, gearboxLayout, gearRadii, reverseIdlerAxis, type GearId } from '../kinematics/transmission'
+import { activeGearComponents, forwardGears, gearboxKinematics, gearboxLayout, gearRadii, reverseIdlerAxis, shifterLeverPose, type GearId } from '../kinematics/transmission'
+import { washerState } from '../kinematics/washer'
 import { deck, degrees, flywheelMount } from '../specifications/b4d'
 import type { Assembly } from './assembly'
 import { injectorLine } from './fuel-layout'
 import { exhaustOutlet } from './ports'
+import { buildChassisSystems } from './chassis-systems'
+import { buildSanderoExterior } from './sandero-body'
 
 // Model coordinates in metres. +Z is front, +Y is up, +X is driver side (viewer's right from front).
 export const frontAxleZ = -.15
 export const wheelbase = 2.59
 export const rearAxleZ = frontAxleZ - wheelbase
 const rearTankZ = rearAxleZ + .31
-const batteryPositive = [.54, .294, -.04]
+const batteryPositive = [.525, .308, .018]
 const pinionRadius = flywheelMount.ringRadius * 9 / 96
 const starterZ = flywheelMount.ringRadius + pinionRadius
 const starterTerminal = [.298, .080, starterZ]
-const batteryNegative = [.369, .294, -.040]
+const batteryNegative = [.445, .308, .018]
 export const batteryCables = {
-  starter: [batteryPositive, [.563, .281, .015], [.500, .170, .020], [.395, .091, .084], starterTerminal],
-  alternator: [batteryPositive, [.566, .252, -.224], [.452, .139, -.323], [.056, .122, -.338], [-.143, .057, -.187], [-.157, .048, -.143]],
-  ground: [batteryNegative, [.366, .188, -.065], [.392, .080, -.046]],
+  starter: [batteryPositive, [.545, .285, .075], [.485, .170, .095], [.395, .091, .095], starterTerminal],
+  alternator: [batteryPositive, [.550, .258, -.080], [.445, .148, -.260], [.056, .122, -.338], [-.143, .057, -.187], [-.157, .048, -.143]],
+  ground: [batteryNegative, [.425, .192, -.020], [.392, .080, -.046]],
 }
 
 const hotInlet: [number, number, number] = [.294, .242, .355]
@@ -290,11 +293,25 @@ function drivetrain(a: Assembly) {
   for (const x of [.432, .274]) sleeve(gearbox, .036, .023, .023, m.milled, x, diffY, frontAxleZ, 'x')
 
   // Internal JH3 Input Shaft (Eixo primário): fixed constant-mesh drive gears 1..5 + straight-cut reverse pinion.
+  const activeDriveMat = new T.MeshStandardMaterial({ color: 0xffc845, emissive: 0xb87612, emissiveIntensity: .55, roughness: .28, metalness: .65 })
+  const activeDrivenMat = new T.MeshStandardMaterial({ color: 0x4fd1ff, emissive: 0x1278a8, emissiveIntensity: .55, roughness: .28, metalness: .65 })
+  const activeSleeveMat = new T.MeshStandardMaterial({ color: 0x4ce08a, emissive: 0x168046, emissiveIntensity: .52, roughness: .32, metalness: .55 })
   const inputRotor = new T.Group()
   inputRotor.position.set(0, inputAxis.y, inputAxis.z)
+  const inputForwardGears: { id: GearId, group: T.Group, badge: T.Mesh }[] = []
+  const revIn = new T.Group()
   const inputShaft = a.add('inputShaft', { ...internal, pose: (_part, state, _timing, motion) => {
-    const kin = gearboxKinematics(state.angle, resolveShift(motion))
+    const shift = resolveShift(motion)
+    const kin = gearboxKinematics(state.angle, shift)
+    const active = activeGearComponents(shift.gear)
+    const isolate = Boolean(motion?.gearboxIsolateActive && !motion?.visual)
     inputRotor.rotation.x = kin.clutchOpen > .5 ? 0 : kin.inputRad
+    for (const item of inputForwardGears) {
+      const isActive = item.id === active.forwardGear
+      item.group.visible = !isolate || isActive
+      item.badge.visible = isActive
+    }
+    revIn.visible = !isolate || active.reverse
   } })
   inputShaft.add(inputRotor)
   cylinder(inputRotor, .0085, .295, m.polish, .360, 0, 0, 'x', 24)
@@ -302,15 +319,21 @@ function drivetrain(a: Assembly) {
   for (const g of forwardGears) {
     const r = gearRadii(g).input
     const gearWidth = .012
-    cylinder(inputRotor, r * .88, gearWidth, m.forged, g.x, 0, 0, 'x', 28)
-    const ring = new T.Group()
-    ring.position.set(g.x, 0, 0)
-    teeth(ring, r, Math.max(10, Math.round(g.inputTeeth * .75)), gearWidth, m.milled)
-    box(ring, gearWidth + .001, .0035, Math.max(.006, r * .72), brassMat, 0, 0, r * .42)
-    inputRotor.add(ring)
+    const gearGroup = new T.Group()
+    gearGroup.position.set(g.x, 0, 0)
+    cylinder(gearGroup, r * .88, gearWidth, m.forged, 0, 0, 0, 'x', 28)
+    teeth(gearGroup, r, Math.max(10, Math.round(g.inputTeeth * .75)), gearWidth, m.milled)
+    box(gearGroup, gearWidth + .001, .0035, Math.max(.006, r * .72), brassMat, 0, 0, r * .42)
+    // Luminous golden rim badge showing the active driving gear on the input shaft!
+    const badge = new T.Mesh(new T.TorusGeometry(r * .84, .0028, 10, 28), activeDriveMat)
+    badge.rotation.y = Math.PI / 2
+    badge.position.x = -.0068
+    badge.visible = false
+    gearGroup.add(badge)
+    inputRotor.add(gearGroup)
+    inputForwardGears.push({ id: g.id, group: gearGroup, badge })
   }
   // Straight-cut reverse drive pinion on input shaft.
-  const revIn = new T.Group()
   revIn.position.set(reverseX, 0, 0)
   cylinder(revIn, reverseInputRadius * .86, .011, reverseMat, 0, 0, 0, 'x', 24)
   teeth(revIn, reverseInputRadius, 11, .011, reverseMat)
@@ -320,13 +343,21 @@ function drivetrain(a: Assembly) {
   // Internal JH3 Output Shaft (Eixo secundário): free-wheeling driven gears 1..5 + reverse gear + final-drive pinion.
   const outputRotor = new T.Group()
   outputRotor.position.set(0, outputAxis.y, outputAxis.z)
-  const freeGears: { group: T.Group, ratio: number }[] = []
+  const freeGears: { id: GearId, group: T.Group, ratio: number, badge: T.Mesh }[] = []
+  const revOut = new T.Group()
   const outputShaft = a.add('outputShaft', { ...internal, pose: (_part, state, _timing, motion) => {
-    const kin = gearboxKinematics(state.angle, resolveShift(motion))
+    const shift = resolveShift(motion)
+    const kin = gearboxKinematics(state.angle, shift)
+    const active = activeGearComponents(shift.gear)
+    const isolate = Boolean(motion?.gearboxIsolateActive && !motion?.visual)
     outputRotor.rotation.x = kin.outputRad
     for (const item of freeGears) {
+      const isActive = item.id === active.forwardGear
+      item.group.visible = !isolate || isActive
+      item.badge.visible = isActive
       item.group.rotation.x = kin.clutchOpen > .5 ? 0 : -kin.inputRad / item.ratio
     }
+    revOut.visible = !isolate || active.reverse
   } })
   outputShaft.add(outputRotor)
   cylinder(outputRotor, .0095, .225, m.polish, .398, 0, 0, 'x', 24)
@@ -338,7 +369,6 @@ function drivetrain(a: Assembly) {
   box(finalPinion, .017, .0035, .014, brassMat, 0, 0, .009)
   outputRotor.add(finalPinion)
   // Straight-cut reverse driven gear splined to the output shaft.
-  const revOut = new T.Group()
   revOut.position.set(reverseX, 0, 0)
   sleeve(revOut, reverseOutputRadius * .88, .018, .010, reverseMat, 0, 0, 0, 'x')
   teeth(revOut, reverseOutputRadius, 28, .010, reverseMat)
@@ -352,8 +382,14 @@ function drivetrain(a: Assembly) {
     sleeve(free, r * .88, .014, .012, m.cast, 0, 0, 0, 'x')
     teeth(free, r, Math.max(16, Math.round(g.outputTeeth * .75)), .012, m.milled)
     box(free, .013, .0035, r * .66, brassMat, 0, 0, r * .48)
+    // Luminous cyan rim badge showing the active driven gear on the output shaft!
+    const badge = new T.Mesh(new T.TorusGeometry(r * .84, .0028, 10, 28), activeDrivenMat)
+    badge.rotation.y = Math.PI / 2
+    badge.position.x = .0068
+    badge.visible = false
+    free.add(badge)
     outputShaft.add(free)
-    freeGears.push({ group: free, ratio: g.ratio })
+    freeGears.push({ id: g.id, group: free, ratio: g.ratio, badge })
   }
 
   // Synchronizer Sleeves & Shift Forks (Luvas sincronizadoras 1/2, 3/4, 5 + haste seletora).
@@ -366,6 +402,10 @@ function drivetrain(a: Assembly) {
     sleeve(ring, .020, .014, .003, brassMat, .0065, 0, 0, 'x')
     sleeve(ring, .020, .014, .003, brassMat, -.0065, 0, 0, 'x')
     box(ring, .012, .004, .010, brassMat, 0, .021, 0)
+    const glow = new T.Mesh(new T.TorusGeometry(.0235, .0026, 10, 24), activeSleeveMat)
+    glow.rotation.y = Math.PI / 2
+    glow.visible = false
+    ring.add(glow)
     holder.add(ring)
     // Shift fork bridging from the sleeve groove up to the selector rail.
     const fork = new T.Group()
@@ -373,17 +413,26 @@ function drivetrain(a: Assembly) {
     box(fork, .006, .072, .008, forkMat, 0, outputAxis.y + .046, outputAxis.z + .004)
     cylinder(fork, .006, .014, forkMat, 0, .054, -.024, 'x', 16)
     holder.add(fork)
-    return { holder, ring, baseX }
+    return { holder, ring, glow, baseX }
   }
   const s12 = makeSleeve(.342)
   const s34 = makeSleeve(.428)
   const s5 = makeSleeve(.476)
   const synchro = a.add('synchro', { ...internal, pose: (_part, state, _timing, motion) => {
-    const kin = gearboxKinematics(state.angle, resolveShift(motion))
+    const shift = resolveShift(motion)
+    const kin = gearboxKinematics(state.angle, shift)
+    const active = activeGearComponents(shift.gear)
+    const isolate = Boolean(motion?.gearboxIsolateActive && !motion?.visual)
     s12.holder.position.x = s12.baseX + kin.sleeves.s12
     s34.holder.position.x = s34.baseX + kin.sleeves.s34
     s5.holder.position.x = s5.baseX + kin.sleeves.s5
     s12.ring.rotation.x = s34.ring.rotation.x = s5.ring.rotation.x = kin.outputRad
+    s12.holder.visible = !isolate || active.sleeve === '12'
+    s34.holder.visible = !isolate || active.sleeve === '34'
+    s5.holder.visible = !isolate || active.sleeve === '5'
+    s12.glow.visible = active.sleeve === '12' && !active.neutralDemo
+    s34.glow.visible = active.sleeve === '34'
+    s5.glow.visible = active.sleeve === '5'
   } })
   // Top selector rail carrying all 3 shift forks.
   cylinder(synchro, .0042, .205, m.polish, .404, .054, -.024, 'x', 16)
@@ -399,13 +448,99 @@ function drivetrain(a: Assembly) {
   idlerCarrier.add(idlerWheel)
   // Small reverse shift arm showing the axial slide of the idler gear.
   box(idlerCarrier, .006, .042, .007, reverseMat, 0, reverseIdlerAxis.y + .026, reverseIdlerAxis.z)
+  const idlerShaft = new T.Mesh(new T.CylinderGeometry(.0055, .0055, .078, 16), m.polish)
+  idlerShaft.rotation.z = Math.PI / 2
+  idlerShaft.position.set(.358, reverseIdlerAxis.y, reverseIdlerAxis.z)
   const reverseIdler = a.add('reverseIdler', { ...internal, pose: (_part, state, _timing, motion) => {
-    const kin = gearboxKinematics(state.angle, resolveShift(motion))
+    const shift = resolveShift(motion)
+    const kin = gearboxKinematics(state.angle, shift)
+    const active = activeGearComponents(shift.gear)
+    const isolate = Boolean(motion?.gearboxIsolateActive && !motion?.visual)
+    const showRev = !isolate || active.reverse
+    idlerCarrier.visible = showRev
+    idlerShaft.visible = showRev
     idlerCarrier.position.x = reverseRestX + (reverseX - reverseRestX) * kin.reverseSlide
     idlerWheel.rotation.x = kin.idlerRad
   } })
-  cylinder(reverseIdler, .0055, .078, m.polish, .358, reverseIdlerAxis.y, reverseIdlerAxis.z, 'x', 16)
-  reverseIdler.add(idlerCarrier)
+  reverseIdler.add(idlerShaft, idlerCarrier)
+
+  // Connected Cabin Manual H-Gate Gear Shifter centered in the Sandero II console + Twin Selector/Engage Cables -> Top JH3 Trambulador!
+  const shifterBasePos = new T.Vector3(.02, .14, -.78)
+  const towerPos = new T.Vector3(.404, .092, -.024)
+  const leverPivot = new T.Group()
+  leverPivot.position.copy(shifterBasePos)
+  const towerRocker = new T.Group()
+  towerRocker.position.copy(towerPos)
+  const selectRodEnd = new T.Group()
+  selectRodEnd.position.set(shifterBasePos.x + .032, shifterBasePos.y - .022, shifterBasePos.z + .018)
+  const engageRodEnd = new T.Group()
+  engageRodEnd.position.set(shifterBasePos.x - .010, shifterBasePos.y - .032, shifterBasePos.z + .035)
+
+  const shifter = a.add('gearShifter', { ...vehicle, pose: (_part, _state, _timing, motion) => {
+    const shift = resolveShift(motion)
+    const pose = shifterLeverPose(shift)
+    // Physically tilt the manual H-gate lever: lateral (-1..+1 -> roll Z), foreAft (+1 forward / -1 back -> pitch X).
+    leverPivot.rotation.z = -pose.lateral * .24
+    leverPivot.rotation.x = pose.foreAft * .28
+    // Top gearbox trambulador bell-crank rotates & shifts in exact mechanical sync with the cabin lever!
+    towerRocker.rotation.y = pose.lateral * .34
+    towerRocker.rotation.z = -pose.foreAft * .26
+    selectRodEnd.position.z = shifterBasePos.z + .018 + pose.lateral * .018
+    engageRodEnd.position.z = shifterBasePos.z + .035 - pose.foreAft * .022
+  } })
+
+  // Cabin shifter console housing + brushed metal H-gate plate (visible 1-3-5 / N / 2-4-R channels!)
+  box(shifter, .118, .052, .128, m.plastic, shifterBasePos.x, shifterBasePos.y - .024, shifterBasePos.z, .012)
+  box(shifter, .092, .006, .102, m.milled, shifterBasePos.x, shifterBasePos.y + .004, shifterBasePos.z, .003)
+  // Dark carved H-gate slots on top of the brushed metal plate (3 longitudinal lanes + central neutral bridge).
+  for (const laneX of [-.024, 0, .024]) {
+    box(shifter, .007, .008, .072, m.rubber, shifterBasePos.x + laneX, shifterBasePos.y + .005, shifterBasePos.z, .001)
+  }
+  box(shifter, .056, .008, .008, m.rubber, shifterBasePos.x, shifterBasePos.y + .005, shifterBasePos.z, .001)
+  // Pivot ball + chrome shift shaft + sculpted Renault ergonomic black/silver shift knob!
+  const pivotBall = new T.Mesh(new T.SphereGeometry(.016, 16, 14), m.forged)
+  leverPivot.add(pivotBall)
+  cylinder(leverPivot, .006, .185, m.polish, 0, .095, 0, 'y', 16)
+  // Lower sub-pivot linkage arms connecting the shift shaft to the Bowden cables below the console.
+  cylinder(leverPivot, .005, .042, m.forged, 0, -.022, 0, 'y', 12)
+  box(leverPivot, .034, .008, .008, forkMat, .016, -.022, .006)
+  const knob = new T.Mesh(new T.SphereGeometry(.023, 20, 16), m.rubber)
+  knob.scale.set(1, 1.16, 1.04)
+  knob.position.set(0, .196, 0)
+  const knobCap = new T.Mesh(new T.CylinderGeometry(.016, .018, .007, 18), m.milled)
+  knobCap.position.set(0, .219, 0)
+  const knobRing = new T.Mesh(new T.TorusGeometry(.020, .0025, 10, 20), brassMat)
+  knobRing.rotation.x = Math.PI / 2
+  knobRing.position.set(0, .178, 0)
+  leverPivot.add(knob, knobCap, knobRing)
+  shifter.add(leverPivot)
+
+  // Top gearbox selector tower / bell-crank (Trambulador) linking directly down to the JH3 selector rail!
+  box(shifter, .054, .038, .056, m.cast, towerPos.x, towerPos.y - .018, towerPos.z, .008)
+  cylinder(towerRocker, .007, .044, m.polish, 0, -.014, 0, 'y', 16)
+  box(towerRocker, .052, .010, .014, brassMat, 0, .012, 0, .003)
+  box(towerRocker, .012, .010, .048, forkMat, -.020, .010, -.018, .003)
+  cylinder(towerRocker, .006, .014, brassMat, .024, .014, 0, 'y', 12)
+  cylinder(towerRocker, .006, .014, forkMat, -.020, .012, -.040, 'y', 12)
+  shifter.add(towerRocker)
+
+  // Twin Bowden shift cables connecting cabin H-gate shifter -> firewall -> top gearbox trambulador!
+  // Blue cable = lateral selection (1/2 vs 3/4 vs 5/R), Amber cable = longitudinal engagement (forward/back).
+  tube(shifter, [
+    [shifterBasePos.x + .030, shifterBasePos.y - .022, shifterBasePos.z + .042],
+    [.110, .090, -.540],
+    [.230, .062, -.350],
+    [.330, .076, -.180],
+    [towerPos.x - .020, towerPos.y + .012, towerPos.z - .040],
+  ], .0052, forkMat, 36)
+  tube(shifter, [
+    [shifterBasePos.x - .012, shifterBasePos.y - .030, shifterBasePos.z + .046],
+    [.085, .078, -.520],
+    [.215, .054, -.330],
+    [.345, .078, -.155],
+    [towerPos.x + .024, towerPos.y + .014, towerPos.z],
+  ], .0052, brassMat, 36)
+  shifter.add(selectRodEnd, engageRodEnd)
 
   // Differential Crown Wheel & Planetary Carrier (Coroa e diferencial dianteiro).
   const diffRotor = new T.Group()
@@ -453,13 +588,14 @@ function drivetrain(a: Assembly) {
 
 function electrical(a: Assembly) {
   const m = a.material
+  // Longitudinal 12V battery positioned forward of the driver-side MacPherson strut tower (Sandero 1.0 SCe layout).
   const battery = a.add('battery', vehicle)
-  box(battery, .232, .158, .163, m.plastic, .454, .196, -.102, .009)
-  box(battery, .239, .026, .170, m.iron, .454, .274, -.102, .006)
-  box(battery, .240, .009, .170, m.forged, .454, .115, -.103)
+  box(battery, .174, .156, .206, m.plastic, .494, .212, .088, .009)
+  box(battery, .180, .026, .212, m.iron, .494, .290, .088, .006)
+  box(battery, .182, .009, .212, m.forged, .494, .132, .088)
   for (const [x, y, z] of [batteryPositive, batteryNegative]) cylinder(battery, .009, .019, m.milled, x, y, z, 'y')
-  box(battery, .042, .023, .039, m.seal, .544, .302, -.046, .004)
-  box(battery, .027, .009, .164, m.forged, .442, .294, -.102, .002)
+  box(battery, .042, .023, .039, m.seal, .528, .316, .016, .004)
+  box(battery, .172, .009, .026, m.forged, .494, .308, .092, .002)
 
   const pinion = new T.Group()
   pinion.position.set(flywheelMount.x, 0, starterZ)
@@ -503,15 +639,16 @@ function electrical(a: Assembly) {
   cylinder(starter, .011, .010, m.copper, starterTerminal[0], .072, starterZ)
   bolt(starter, m.milled, .231, -.028, starterZ + .028, 'x', .005)
 
+  // ECU mounted vertically beside the battery (forward of the driver-side MacPherson strut tower).
   const ecu = a.add('ecu', vehicle)
-  box(ecu, .024, .114, .152, m.cast, .622, .200, -.122, .006)
-  for (let i = 0; i < 10; i++) box(ecu, .005, .006, .124, m.forged, .638, .154 + .010 * i, -.122, .001)
-  for (const z of [-.163, -.081]) box(ecu, .036, .025, .049, m.plastic, .599, .251, z, .005)
+  box(ecu, .024, .114, .148, m.cast, .606, .216, .088, .006)
+  for (let i = 0; i < 10; i++) box(ecu, .005, .006, .120, m.forged, .622, .170 + .010 * i, .088, .001)
+  for (const z of [.048, .128]) box(ecu, .036, .025, .046, m.plastic, .586, .267, z, .005)
   const wiring = a.add('powerLines', vehicle)
   tube(wiring, batteryCables.starter, .007, m.seal, 40)
   tube(wiring, batteryCables.alternator, .006, m.seal, 52)
   tube(wiring, batteryCables.ground, .006, m.rubber)
-  tube(wiring, [[.599, .250, -.081], [.557, .309, -.260], [.397, .324, -.255], [.163, .309, -.131],
+  tube(wiring, [[.586, .266, .048], [.550, .308, -.080], [.397, .324, -.220], [.163, .309, -.131],
     [.152, .298, -.042]], .009, m.rubber, 40)
 }
 
@@ -548,6 +685,173 @@ function exhaust(a: Assembly) {
   sleeve(muffler, .020, .017, .028, m.milled, .207, -.177, rearAxleZ - .470, 'z')
 }
 
+export const washerFlowPaths = {
+  batteryToFuse: [
+    [.525, .308, .018],
+    [.535, .312, -.160],
+    [.540, .305, -.420],
+    [.520, .285, -.610],
+  ] as [number, number, number][],
+  fuseToPump: [
+    [.520, .285, -.610],
+    [.320, .340, -.520],
+    [0, .355, -.475],
+    [-.265, .340, -.445],
+    [-.348, .288, -.420],
+  ] as [number, number, number][],
+  frontMain: [
+    [-.348, .156, -.396],
+    [-.330, .185, -.360],
+    [-.255, .320, -.375],
+    [-.120, .395, -.410],
+  ] as [number, number, number][],
+  frontLeftBranch: [
+    [-.120, .395, -.410],
+    [-.210, .420, -.435],
+    [-.235, .432, -.445],
+  ] as [number, number, number][],
+  frontRightBranch: [
+    [-.120, .395, -.410],
+    [.080, .420, -.435],
+    [.235, .432, -.445],
+  ] as [number, number, number][],
+  rearLine: [
+    [-.348, .156, -.444],
+    [-.410, .170, -.520],
+    [-.435, .210, -.860],
+    [-.390, .270, -1.320],
+    [-.180, .385, -1.620],
+    [0, .445, -1.720],
+  ] as [number, number, number][],
+  frontNozzles: [
+    [-.235, .436, -.448],
+    [.235, .436, -.448],
+  ] as [number, number, number][],
+  rearNozzle: [0, .448, -1.725] as [number, number, number],
+  faultAnchors: {
+    fuse: [.520, .295, -.610] as [number, number, number],
+    connector: [-.348, .296, -.420] as [number, number, number],
+    motor: [-.348, .228, -.420] as [number, number, number],
+    diverter: [-.348, .156, -.420] as [number, number, number],
+    nozzles: [0, .438, -.448] as [number, number, number],
+  },
+}
+
+function washer(a: Assembly) {
+  const m = a.material
+  const tankShell = new T.MeshPhysicalMaterial({
+    color: 0xdcebf7, roughness: .24, metalness: 0, transmission: .32, transparent: true, opacity: .68,
+  })
+  const blueFluid = new T.MeshPhysicalMaterial({
+    color: 0x35b8ff, roughness: .14, metalness: .04, transparent: true, opacity: .76, emissive: 0x0b4b75, emissiveIntensity: .35,
+  })
+  const blueCap = new T.MeshStandardMaterial({ color: 0x228be6, roughness: .38, metalness: .08 })
+  const fuseBlue = new T.MeshStandardMaterial({ color: 0x2f9eff, roughness: .32, metalness: .15, emissive: 0x1664b8, emissiveIntensity: .45 })
+  const whiteSpigot = new T.MeshStandardMaterial({ color: 0xe6ecf2, roughness: .42, metalness: .05 })
+  const shuttleMat = new T.MeshStandardMaterial({ color: 0x262a31, roughness: .75, metalness: .04 })
+  const glassPane = new T.MeshPhysicalMaterial({
+    color: 0x8dc9eb, roughness: .08, metalness: .05, transparent: true, opacity: .15, side: T.DoubleSide, depthWrite: false,
+  })
+
+  // 1. Translucent ~3L windshield washer reservoir under the passenger-side cowl (-X, firewall -Z).
+  const tank = a.add('washerTank', vehicle)
+  box(tank, .175, .165, .148, tankShell, -.465, .232, -.420, .026)
+  // Blue washer fluid pool inside the reservoir.
+  box(tank, .160, .105, .134, blueFluid, -.465, .204, -.420, .018)
+  // Filler neck + iconic blue flip cap rising up to the passenger-side cowl opening.
+  cylinder(tank, .022, .082, tankShell, -.470, .350, -.402)
+  cylinder(tank, .027, .016, blueCap, -.470, .396, -.402)
+  box(tank, .014, .006, .028, blueCap, -.470, .401, -.378, .002)
+  // Rubber grommet + intake mesh strainer at lower pump mount port.
+  cylinder(tank, .016, .018, m.rubber, -.372, .185, -.420, 'x')
+
+  // 2. Dual-outlet reversible 12V washer pump snapped vertically into the reservoir grommet!
+  const impellerGroup = new T.Group()
+  impellerGroup.position.set(-.348, .185, -.420)
+  for (let i = 0; i < 6; i++) {
+    const blade = new T.Mesh(new T.BoxGeometry(.0035, .014, .014), m.copper)
+    blade.rotation.y = (i * Math.PI) / 3
+    blade.position.set(Math.sin(blade.rotation.y) * .006, 0, Math.cos(blade.rotation.y) * .006)
+    impellerGroup.add(blade)
+  }
+  const impellerHub = new T.Mesh(new T.CylinderGeometry(.006, .006, .018, 16), m.polish)
+  impellerGroup.add(impellerHub)
+
+  // Internal rubber diverter shuttle piston inside the twin-outlet "T" chamber at the base of the pump.
+  const diverterShuttle = new T.Mesh(new T.CylinderGeometry(.0075, .0075, .018, 16), shuttleMat)
+  diverterShuttle.rotation.x = Math.PI / 2
+  diverterShuttle.position.set(-.348, .156, -.420)
+
+  const pump = a.add('washerPump', {
+    ...vehicle,
+    pose: (_object, state, _timing, motion) => {
+      const sim = washerState(motion?.washerCommand ?? 'off', motion?.washerFault ?? 'none', motion?.washerPhase ?? state.angle)
+      impellerGroup.rotation.y = sim.impellerRad
+      diverterShuttle.position.z = -.420 + sim.diverterShift * .011
+      diverterShuttle.scale.set(sim.diverterSwollen ? 1.38 : 1, sim.diverterSwollen ? 1.55 : 1, sim.diverterSwollen ? 1.38 : 1)
+      shuttleMat.color.setHex(sim.diverterSwollen ? 0xff5a45 : 0x262a31)
+      shuttleMat.emissive.setHex(sim.diverterSwollen ? 0x991e12 : 0x000000)
+      shuttleMat.emissiveIntensity = sim.diverterSwollen ? .65 : 0
+    },
+  })
+  // Upper 12V DC motor body (semi-transparent cut housing so impeller is visible in X-ray/Cutaway).
+  cylinder(pump, .022, .086, m.plastic, -.348, .236, -.420, 'y', 24)
+  // Top 2-pin electrical connector plug.
+  box(pump, .024, .020, .022, m.rubber, -.348, .289, -.420, .004)
+  cylinder(pump, .0025, .010, m.copper, -.353, .295, -.420)
+  cylinder(pump, .0025, .010, m.copper, -.343, .295, -.420)
+  // Transparent lower pump impeller chamber & diverter valve "T" manifold.
+  cylinder(pump, .021, .024, tankShell, -.348, .185, -.420, 'y', 24)
+  cylinder(pump, .012, .048, tankShell, -.348, .156, -.420, 'z', 20)
+  // White front outlet spigot (+Z) & black rear outlet spigot (-Z) — real Renault dual-outlet color coding!
+  cylinder(pump, .0065, .020, whiteSpigot, -.348, .156, -.390, 'z', 14)
+  cylinder(pump, .0065, .020, m.rubber, -.348, .156, -.450, 'z', 14)
+  pump.add(impellerGroup, diverterShuttle)
+
+  // 3. Interior Fuse Box (driver-side dashboard +X) with highlighted blue 15A F15 fuse + 12V harness!
+  const f15Mesh = new T.Mesh(new T.BoxGeometry(.014, .022, .008), fuseBlue)
+  f15Mesh.position.set(.520, .295, -.582)
+  const fuseBox = a.add('washerFuse', {
+    ...vehicle,
+    pose: (_object, _state, _timing, motion) => {
+      const blown = motion?.washerFault === 'fuse'
+      fuseBlue.color.setHex(blown ? 0x6b2824 : 0x2f9eff)
+      fuseBlue.emissive.setHex(blown ? 0x55120d : 0x1664b8)
+      fuseBlue.emissiveIntensity = blown ? .75 : .45
+    },
+  })
+  box(fuseBox, .112, .118, .054, m.plastic, .520, .285, -.612, .008)
+  for (let i = 0; i < 4; i++) {
+    box(fuseBox, .012, .018, .007, m.forged, .482 + i * .024, .265, -.582, .001)
+  }
+  fuseBox.add(f15Mesh)
+  tube(fuseBox, washerFlowPaths.batteryToFuse, .0045, m.seal, 28)
+  tube(fuseBox, washerFlowPaths.fuseToPump, .0045, m.rubber, 36)
+
+  // 4. Washer fluid hoses (front twin-branch + T-splitter + rear window hose).
+  const lines = a.add('washerLines', vehicle)
+  tube(lines, washerFlowPaths.frontMain, .0045, m.rubber, 24)
+  tube(lines, washerFlowPaths.frontLeftBranch, .0038, m.rubber, 16)
+  tube(lines, washerFlowPaths.frontRightBranch, .0038, m.rubber, 16)
+  tube(lines, washerFlowPaths.rearLine, .0042, m.rubber, 40)
+  // T-splitter / check valve at the front cowl junction.
+  box(lines, .022, .012, .012, whiteSpigot, -.120, .395, -.410, .003)
+
+  // 5. Front cowl/hood spray nozzles + translucent windshield reference glass + rear nozzle.
+  const nozzles = a.add('washerNozzles', vehicle)
+  for (const [nx, ny, nz] of washerFlowPaths.frontNozzles) {
+    box(nozzles, .022, .014, .026, m.plastic, nx, ny, nz, .004)
+    cylinder(nozzles, .003, .008, m.copper, nx, ny + .005, nz - .009, 'z')
+  }
+  const [rx, ry, rz] = washerFlowPaths.rearNozzle
+  box(nozzles, .024, .014, .022, m.plastic, rx, ry, rz, .004)
+  // Subtle translucent windshield glass pane so users see the 3D water jets land on the glass!
+  const windshield = new T.Mesh(new T.PlaneGeometry(.92, .44), glassPane)
+  windshield.position.set(0, .58, -.68)
+  windshield.rotation.x = -Math.PI * .31
+  nozzles.add(windshield)
+}
+
 export function buildVehicle(assembly: Assembly) {
   cooling(assembly)
   airSupply(assembly)
@@ -555,8 +859,27 @@ export function buildVehicle(assembly: Assembly) {
   drivetrain(assembly)
   electrical(assembly)
   exhaust(assembly)
+  washer(assembly)
+  buildChassisSystems(assembly, { frontAxleZ, rearAxleZ, diffY, resolveShift })
+  buildSanderoExterior(assembly, { frontAxleZ, rearAxleZ, diffY, resolveShift })
   const bounds = new T.Box3(), center = new T.Vector3()
   assembly.parts.filter(part => part.section === 'vehicle').forEach((part, index) => {
+    if (part.info.kind === 'carBody') {
+      part.offset.set(0, .68, 0)
+      return
+    }
+    if (part.info.kind === 'carEngineBay') {
+      part.offset.set(0, .44, .18)
+      return
+    }
+    if (part.info.kind === 'carInterior') {
+      part.offset.set(0, .42, -.12)
+      return
+    }
+    if (part.info.kind === 'carWheels') {
+      part.offset.set(0, -.12, 0)
+      return
+    }
     bounds.setFromObject(part.root).getCenter(center)
     part.offset.set(Math.sign(center.x) * .18, .10 + (index % 4) * .095, center.z > -.5 ? .13 : -.13)
   })

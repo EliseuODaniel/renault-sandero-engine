@@ -14,10 +14,11 @@ test('abre os sete modos com WebGL e seleciona controles contextuais', async ({ 
   await expect(stage).toHaveAttribute('data-mode', 'cutaway')
   await expect(page.getByRole('heading', { name: 'RENAULT 1.0 SCe' })).toBeVisible()
   const images = new Set<string>()
-  for (const [id, name] of [
-    ['cutaway', 'Corte técnico'], ['assembly', 'Montado'], ['xray', 'Raio X'],
-    ['exploded', 'Vista explodida'], ['combustion', 'Combustão'], ['injection', 'Injeção'], ['isolated', 'Isolar peça'],
+  for (const [level, id, name] of [
+    ['2 · Motor', 'cutaway', 'Corte técnico'], ['2 · Motor', 'assembly', 'Montado'], ['2 · Motor', 'xray', 'Raio X'],
+    ['2 · Motor', 'exploded', 'Vista explodida'], ['3 · Cilindro', 'combustion', 'Combustão'], ['3 · Cilindro', 'injection', 'Injeção'], ['3 · Cilindro', 'isolated', 'Isolar peça'],
   ]) {
+    await page.getByRole('button', { name: level, exact: true }).click()
     const control = page.getByRole('button', { name, exact: true })
     await control.click()
     await expect(control).toHaveAttribute('aria-pressed', 'true')
@@ -85,7 +86,7 @@ test('mantém os controles acessíveis no celular e abre os ajustes', async ({ p
   const exceptions: Error[] = []
   page.on('pageerror', error => exceptions.push(error))
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('button', { name: 'Isolar peça', exact: true })).toBeInViewport()
+  await expect(page.getByRole('button', { name: '3 · Cilindro', exact: true })).toBeInViewport()
   await expect(page.getByRole('button', { name: 'Ligar motor' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
   await page.screenshot({ path: testInfo.outputPath('mobile.png'), fullPage: true })
@@ -153,6 +154,7 @@ test('mostra a configuração auditada e as peças específicas do B4D HS', asyn
   await page.getByRole('button', { name: 'Catalisador', exact: true }).click()
   await page.getByRole('button', { name: 'Isolar', exact: true }).click()
   await expect(page.getByTestId('stage')).toHaveAttribute('data-mode', 'isolated')
+  await page.getByRole('button', { name: '2 · Motor', exact: true }).click()
   await page.getByRole('button', { name: 'Montado', exact: true }).click()
   const camera = page.getByLabel('Posição da câmera')
   await camera.selectOption('exhaust')
@@ -269,6 +271,7 @@ test('em câmera lenta distingue a queima da abertura do escape e oferece volume
 })
 
 test('mostra o pulso de combustível no injetor do cilindro selecionado', async ({ page }, testInfo) => {
+  await page.getByRole('button', { name: '3 · Cilindro', exact: true }).click()
   await page.getByRole('button', { name: 'Injeção', exact: true }).click()
   const stage = page.getByTestId('stage')
   await expect(stage).toHaveAttribute('data-mode', 'injection')
@@ -289,6 +292,7 @@ test('mostra o pulso de combustível no injetor do cilindro selecionado', async 
 test('congela separadamente a centelha próxima ao PMS e a chama na expansão', async ({ page }, testInfo) => {
   const stage = page.getByTestId('stage')
   const angle = page.getByRole('slider', { name: 'Ângulo manual' })
+  await page.getByRole('button', { name: '3 · Cilindro', exact: true }).click()
   await page.getByRole('button', { name: 'Combustão', exact: true }).click()
   await expect(stage.getByText('Cilindro 1 · Frente de chama', { exact: true })).toBeVisible()
   await stage.getByRole('button', { name: 'Ver centelha' }).click()
@@ -308,7 +312,7 @@ test('explora os sistemas do Sandero, inspeciona a bomba e retorna ao motor', as
   const errors: Error[] = []
   page.on('pageerror', error => errors.push(error))
   const stage = page.getByTestId('stage')
-  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
   await expect(stage).toHaveAttribute('data-scope', 'vehicle')
   await expect(stage).toHaveAttribute('data-mode', 'assembly')
   const system = page.getByRole('combobox', { name: 'Sistema do veículo' })
@@ -347,7 +351,7 @@ test('explora os sistemas do Sandero, inspeciona a bomba e retorna ao motor', as
   await page.getByRole('button', { name: 'Módulo da bomba de combustível', exact: true }).click()
   await page.getByRole('button', { name: 'Isolar', exact: true }).click()
   await expect(stage).toHaveAttribute('data-mode', 'isolated')
-  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: '2 · Motor', exact: true }).click()
   await page.getByRole('button', { name: 'Corte técnico', exact: true }).click()
   await expect(stage).toHaveAttribute('data-mode', 'cutaway')
   await expect(stage).toHaveAttribute('data-scope', 'engine')
@@ -355,7 +359,7 @@ test('explora os sistemas do Sandero, inspeciona a bomba e retorna ao motor', as
 })
 
 test('voa em modo Drone e gira a câmera com setas e arraste do mouse', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
   const canvas = page.getByLabel('Modelo tridimensional do motor Renault')
   const navigation = page.getByRole('group', { name: 'Navegação da câmera' })
   await expect(navigation.getByRole('button')).toHaveText(['Drone', 'Girar', 'Focar peça'])
@@ -402,6 +406,7 @@ test('voa em modo Drone e gira a câmera com setas e arraste do mouse', async ({
 
 test('mostra a abertura durante a descida e o percurso até a ponteira', async ({ page }) => {
   const stage = page.getByTestId('stage')
+  await page.getByRole('button', { name: '3 · Cilindro', exact: true }).click()
   await page.getByRole('button', { name: 'Fluxo', exact: true }).click()
   await expect(stage.getByText('Pistão descendo · Escape 0,')).toBeVisible()
   await expect(page.getByRole('slider', { name: 'Ângulo manual' })).toHaveValue('159')
@@ -415,6 +420,7 @@ test('mostra a abertura durante a descida e o percurso até a ponteira', async (
 })
 
 test('aponta no fluxo a origem dos sons do cilindro escolhido', async ({ page }) => {
+  await page.getByRole('button', { name: '3 · Cilindro', exact: true }).click()
   await page.getByRole('button', { name: 'Fluxo', exact: true }).click()
   await page.getByRole('slider', { name: 'Ângulo manual' }).press('Home')
   const marker = page.locator('.flow-sound-marker')
@@ -436,7 +442,7 @@ test('aponta no fluxo a origem dos sons do cilindro escolhido', async ({ page })
 })
 
 test('isola as três etapas do óleo com o motor em funcionamento', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
   await page.getByLabel('Sistema do veículo').selectOption('lubrication')
   await expect(page.getByTestId('stage')).toHaveAttribute('data-mode', 'xray')
   await page.getByRole('button', { name: 'Ligar motor' }).click()
@@ -549,7 +555,7 @@ test('anima as 11 etapas de Da partida ao movimento, padroniza controles e prese
 })
 
 test('exibe e alterna fluxos 3D de combustível e escapamento no modo Sistemas + Raio X', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
   await page.getByRole('button', { name: 'Raio X', exact: true }).click()
   const flowsToggle = page.getByRole('button', { name: 'Fluxos 3D', exact: true })
   await expect(flowsToggle).toHaveAttribute('aria-pressed', 'true')
@@ -569,13 +575,27 @@ test('exibe e alterna fluxos 3D de combustível e escapamento no modo Sistemas +
   expect(await canvas.screenshot()).not.toEqual(exhaustWithFlows)
 })
 
-test('modela o câmbio JH3 com troca de marchas interativa e guia completo incluindo a diferença da ré', async ({ page }) => {
-  await page.getByRole('button', { name: 'Sistemas', exact: true }).click()
+test('modela o câmbio JH3 com troca de marchas interativa e guia completo incluindo a diferença da ré', async ({ page }, testInfo) => {
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
   await page.getByRole('button', { name: 'Raio X', exact: true }).click()
   await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('drivetrain')
   const gearbox = page.getByRole('region', { name: 'Câmbio manual JH3' })
   await expect(gearbox).toBeVisible()
   await expect(gearbox.getByText('1ª marcha', { exact: true })).toBeVisible()
+
+  // Ativa os filtros didáticos de simplificação (só marcha engatada + sem carcaça + câmera lenta) e captura 1ª marcha!
+  await gearbox.getByRole('button', { name: 'Só engrenagens da marcha' }).click()
+  await expect(gearbox.getByRole('button', { name: 'Só engrenagens da marcha' })).toHaveAttribute('aria-pressed', 'true')
+  await gearbox.getByRole('button', { name: 'Sem carcaça do câmbio' }).click()
+  await expect(gearbox.getByRole('button', { name: 'Sem carcaça do câmbio' })).toHaveAttribute('aria-pressed', 'true')
+  await gearbox.getByRole('button', { name: 'Câmera lenta (ver dentes)' }).click()
+  await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('gearbox-1-isolated.png') })
 
   await gearbox.getByRole('button', { name: /5ª/ }).click()
   await expect(gearbox.getByText('5ª marcha (Sobremarcha)', { exact: true })).toBeVisible()
@@ -587,6 +607,12 @@ test('modela o câmbio JH3 com troca de marchas interativa e guia completo inclu
   await gearbox.getByRole('button', { name: /Ré/ }).click()
   await expect(gearbox.getByText('Marcha à ré', { exact: true })).toBeVisible()
   await expect(gearbox.getByText(/Diferença da Ré:/)).toBeVisible()
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 950 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('gearbox-R-isolated.png') })
 
   await gearbox.getByRole('button', { name: 'Guia: Câmbio e marchas' }).click()
   const guide = page.getByRole('region', { name: 'Aprender com o motor' })
@@ -599,12 +625,12 @@ test('modela o câmbio JH3 com troca de marchas interativa e guia completo inclu
   await expect(gearbox).toBeVisible()
 })
 
-test('inicia com Gasolina como combustível padrão e conduz o storytelling por toda a navegação', async ({ page }) => {
+test('inicia com Gasolina em exploração livre e alterna para storytelling simples Macro → Micro', async ({ page }, testInfo) => {
   await expect(page.getByTestId('telemetry-fuel')).toHaveText('Gasolina')
-  const story = page.getByRole('region', { name: 'Jornada narrativa do motor' })
-  await expect(story).toBeVisible()
-  await expect(story.getByText('Storytelling · Capítulo 1 de 8')).toBeVisible()
-  await expect(story.getByText('Gasolina · 79 cv')).toBeVisible()
+  const stage = page.getByTestId('stage')
+  await expect(stage).toHaveAttribute('data-experience', 'free')
+  await expect(page.getByRole('region', { name: 'Jornada narrativa do motor' })).toHaveCount(0)
+  await page.screenshot({ path: testInfo.outputPath('ui-livre-limpa.png') })
 
   // Confirm settings modal also opens with gasoline selected by default.
   await page.getByRole('button', { name: 'Ajustes' }).click()
@@ -612,19 +638,238 @@ test('inicia com Gasolina como combustível padrão e conduz o storytelling por 
   await expect(settings.getByLabel('Combustível')).toHaveValue('gasoline')
   await settings.getByRole('button', { name: 'Fechar' }).click()
 
-  // Advance storytelling via "Próximo capítulo" and verify 3D scene synchronization.
-  const stage = page.getByTestId('stage')
+  // Switch to clean didactic Storytelling mode (Macro → Micro).
+  await page.getByRole('button', { name: 'Storytelling', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-experience', 'story')
+  const story = page.getByRole('region', { name: 'Jornada narrativa do motor' })
+  await expect(story).toBeVisible()
+  await expect(story.getByText('Storytelling · Capítulo 1 de 8')).toBeVisible()
+  await expect(story.getByText('Gasolina · 79 cv')).toBeVisible()
+  await expect(stage).toHaveAttribute('data-scope', 'vehicle')
+  await page.screenshot({ path: testInfo.outputPath('ui-storytelling-limpa.png') })
+
+  // Advance storytelling through Macro -> Médio (Sem carcaça) -> Micro (Corte didático 3D).
   await story.getByRole('button', { name: 'Próximo capítulo' }).click()
   await expect(story.getByText('Storytelling · Capítulo 2 de 8')).toBeVisible()
-  await expect(stage).toHaveAttribute('data-scope', 'vehicle')
-  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('electrical')
 
-  // Jump directly to Chapter 7 (Câmbio e Ré) via chapter tab.
-  await story.getByRole('tab', { name: '7. Câmbio e Ré' }).click()
-  await expect(story.getByText('Storytelling · Capítulo 7 de 8')).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('drivetrain')
+  await story.getByRole('button', { name: /Capítulos/ }).click()
+  await story.getByRole('tab', { name: '4. Motor por dentro' }).click()
+  await expect(story.getByText('Storytelling · Capítulo 4 de 8')).toBeVisible()
+  await expect(stage).toHaveAttribute('data-housing', 'stripped')
 
-  // Manual navigation (switching to Injeção) automatically updates the storytelling chapter.
-  await page.getByRole('button', { name: 'Injeção', exact: true }).click()
-  await expect(story.getByText('Storytelling · Capítulo 3 de 8')).toBeVisible()
+  await story.getByRole('button', { name: 'Próximo capítulo' }).click()
+  await expect(story.getByText('Storytelling · Capítulo 5 de 8')).toBeVisible()
+  await expect(stage).toHaveAttribute('data-didactic', 'true')
+
+  // Exit Storytelling back to pure Free Exploration without storytelling panel.
+  await story.getByRole('button', { name: 'Navegar livre' }).click()
+  await expect(stage).toHaveAttribute('data-experience', 'free')
+  await expect(story).toHaveCount(0)
+})
+
+test('exibe o Corte didático diretamente no motor 3D com lubrificação, válvulas e fluxos volumétricos', async ({ page }, testInfo) => {
+  const stage = page.getByTestId('stage')
+  const canvas = page.getByLabel('Modelo tridimensional do motor Renault')
+  await page.getByRole('button', { name: '3 · Cilindro', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-didactic', 'true')
+  await expect(canvas).toBeVisible()
+  const bar = page.getByRole('region', { name: 'Corte didático 3D do cilindro' })
+  await expect(bar).toBeVisible()
+  await page.getByRole('button', { name: 'Ligar motor' }).click()
+  await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+
+  // Wait for camera transition into the 3D cutaway cylinder.
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+
+  await bar.getByRole('button', { name: 'Admissão + gasolina' }).click()
+  await expect(bar.getByText(/Aberta ·/)).toBeVisible()
+  await stage.screenshot({ path: testInfo.outputPath('didactic-3d-intake.png') })
+
+  // Oculta e reexibe os fluxos de gases e combustível diretamente no corte didático 3D.
+  const canvasWithFlows = await canvas.screenshot()
+  await bar.getByRole('button', { name: 'Gases e combustível' }).click()
+  await expect(stage).toHaveAttribute('data-gas-fuel-flows', 'hidden')
+  expect(await canvas.screenshot()).not.toEqual(canvasWithFlows)
+  await bar.getByRole('button', { name: 'Gases e combustível' }).click()
+  await expect(stage).toHaveAttribute('data-gas-fuel-flows', 'visible')
+
+  await bar.getByRole('button', { name: 'Centelha + queima' }).click()
+  await stage.screenshot({ path: testInfo.outputPath('didactic-3d-ignition.png') })
+
+  await bar.getByRole('button', { name: 'Escape + fumaça' }).click()
+  await expect(bar.getByText(/fumaça saindo/)).toBeVisible()
+  await bar.getByRole('button', { name: 'Destacar lubrificação' }).click()
+  await expect(bar.getByRole('button', { name: 'Destacar lubrificação' })).toHaveAttribute('aria-pressed', 'true')
+  await stage.screenshot({ path: testInfo.outputPath('didactic-3d-exhaust-oil.png') })
+
+  // Remove engine housing so only active internal working parts remain visible!
+  await bar.getByRole('button', { name: 'Remover carcaça' }).click()
+  await expect(stage).toHaveAttribute('data-housing', 'stripped')
+  await expect(page.getByRole('button', { name: 'Sem carcaça', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  await stage.screenshot({ path: testInfo.outputPath('didactic-3d-sem-carcaca.png') })
+
+  await bar.getByRole('button', { name: 'Sair do corte didático' }).click()
+  await expect(stage).toHaveAttribute('data-didactic', 'false')
+  await expect(stage).toHaveAttribute('data-housing', 'stripped')
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await stage.screenshot({ path: testInfo.outputPath('motor-3d-sem-carcaca.png') })
+
+  await page.getByRole('button', { name: 'Sem carcaça', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-housing', 'full')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('modela o sistema completo da bomba do lavador do para-brisa com simulador de defeitos e guia de conserto', async ({ page }, testInfo) => {
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('washer')
+
+  const stage = page.getByTestId('stage')
+  await expect(stage).toHaveAttribute('data-mode', 'xray')
+
+  const washer = page.getByRole('region', { name: 'Lavador do para-brisa e diagnóstico de conserto' })
+  await expect(washer).toBeVisible()
+  await expect(washer.getByText('Jato forte no para-brisa')).toBeVisible()
+  await expect(washer.getByText('+12 V direta (pino 1 → 2)')).toBeVisible()
+
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('washer-front.png') })
+
+  // Inverte polaridade para o vidro traseiro.
+  await washer.getByRole('button', { name: /Vidro traseiro/ }).click()
+  await expect(washer.getByText('-12 V invertida (pino 2 → 1)')).toBeVisible()
+  await expect(washer.getByText('Jato ativo no vidro traseiro')).toBeVisible()
+
+  // Simula defeito 1: Fusível F15 queimado (inclui teste da luz de ré).
+  await washer.getByRole('button', { name: /1\. Fusível F15/ }).click()
+  await expect(washer.getByText('0 V após F15 (fusível aberto)')).toBeVisible()
+  await expect(washer.getByText(/F15 também protege a luz de ré/)).toBeVisible()
+
+  // Simula defeito 4: Válvula desviadora inchada (clássico Renault: bomba zumbe mas não sai água).
+  await washer.getByRole('button', { name: /Para-brisa/ }).click()
+  await washer.getByRole('button', { name: /4\. Válvula inchada/ }).click()
+  await expect(washer.getByText('Zumbido ativo (motor girando)')).toBeVisible()
+  await expect(washer.getByText('Travada (borracha inchada)')).toBeVisible()
+  await expect(washer.getByText('Retido na válvula da bomba')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('washer-diverter-fault.png') })
+
+  // Garante layout responsivo sem estouro horizontal em 390px.
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('exibe a visualização externa do Sandero inteiro e reinicia tudo de qualquer estado', async ({ page }, testInfo) => {
+  const stage = page.getByTestId('stage')
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
+  await page.getByRole('button', { name: 'Carro externo', exact: true }).click()
+  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('exterior')
+  await expect(stage).toHaveAttribute('data-mode', 'assembly')
+  await expect(page.getByRole('heading', { name: 'Carroceria externa (Sandero 2018)', exact: true })).toBeVisible()
+
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('car-exterior-assembly.png') })
+
+  await page.getByLabel('Posição da câmera').selectOption('front')
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('car-exterior-front.png') })
+
+  await page.getByLabel('Posição da câmera').selectOption('exhaust')
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('car-exterior-rear.png') })
+
+  await page.getByLabel('Posição da câmera').selectOption('vehicle')
+  await page.getByRole('button', { name: 'Raio X', exact: true }).click()
+  await page.screenshot({ path: testInfo.outputPath('car-exterior-xray.png') })
+
+  await page.getByRole('button', { name: 'Corte técnico', exact: true }).click()
+  await page.screenshot({ path: testInfo.outputPath('car-exterior-cutaway.png') })
+
+  // Vai para Storytelling + motor ligado + corte didático e testa o botão global Reiniciar.
+  await page.getByRole('button', { name: 'Storytelling', exact: true }).click()
+  const story = page.getByRole('region', { name: 'Jornada narrativa do motor' })
+  await story.getByRole('button', { name: /Capítulos/ }).click()
+  await story.getByRole('tab', { name: '5. Admissão e queima' }).click()
+  await expect(stage).toHaveAttribute('data-experience', 'story')
+  await expect(stage).toHaveAttribute('data-didactic', 'true')
+  await expect(page.getByText('Em funcionamento', { exact: true })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Reiniciar', exact: true }).click()
+  await expect(stage).toHaveAttribute('data-experience', 'free')
+  await expect(stage).toHaveAttribute('data-level', 'engine')
+  await expect(stage).toHaveAttribute('data-scope', 'engine')
+  await expect(stage).toHaveAttribute('data-mode', 'cutaway')
+  await expect(stage).toHaveAttribute('data-didactic', 'false')
+  await expect(stage).toHaveAttribute('data-housing', 'full')
+  await expect(page.getByText('Desligado', { exact: true })).toBeVisible()
+  await expect(page.getByTestId('telemetry-fuel')).toHaveText('Gasolina')
+  await expect(page.getByRole('slider', { name: 'Ângulo manual' })).toHaveValue('19')
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('controla capô/portas articulados, freios ABS e suspensão + direção esterçante', async ({ page }, testInfo) => {
+  await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
+  await page.getByRole('button', { name: 'Carro externo', exact: true }).click()
+
+  // 1. Abrir capô e portas + esterçar rodas
+  await page.getByRole('button', { name: 'Abrir capô', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir portas', exact: true }).click()
+  await expect(page.getByRole('button', { name: 'Fechar capô', exact: true })).toBeVisible()
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 950 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('car-hood-doors-open.png') })
+
+  // 2. Sistema de Freios (ABS / EBD)
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('brakes')
+  await expect(page.getByRole('region', { name: 'Sistema de freios ABS e EBD' })).toBeVisible()
+  await page.getByRole('button', { name: 'Emergência (ABS)', exact: true }).click()
+  await expect(page.getByText('ABS + EBD modulando pressão (evita travamento)')).toBeVisible()
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('car-brakes-abs.png') })
+
+  // 3. Suspensão McPherson + Direção eletro-hidráulica
+  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('chassis')
+  await expect(page.getByRole('region', { name: 'Suspensão McPherson e direção eletro-hidráulica' })).toBeVisible()
+  await page.getByRole('button', { name: 'Esquerda (-32°)', exact: true }).click()
+  await page.getByRole('button', { name: 'Testar lombada / suspensão', exact: true }).click()
+  await expect(page.getByText('Esterçando à esquerda (+32°)')).toBeVisible()
+  await page.evaluate(() => new Promise<void>(resolve => {
+    const start = performance.now()
+    const next = () => performance.now() - start > 650 ? resolve() : requestAnimationFrame(next)
+    requestAnimationFrame(next)
+  }))
+  await page.screenshot({ path: testInfo.outputPath('car-suspension-steering.png') })
 })

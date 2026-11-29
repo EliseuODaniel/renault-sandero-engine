@@ -18,8 +18,8 @@ export type GearSpec = {
   detail: string
 }
 
-// Authentic Renault Sandero 1.0 SCe (JH3) final drive & 185/65 R15 rolling circumference.
-export const finalDriveRatio = 4.5
+// Authentic Renault Sandero 1.0 SCe 2018 BR (B4D + JH3) final drive (4.93:1) & 185/65 R15 rolling circumference.
+export const finalDriveRatio = 4.93
 export const tireCircumferenceM = 1.953
 
 // Internal JH3 shaft coordinates in model space (metres, +Z front, +X driver/gearbox side).
@@ -78,27 +78,27 @@ export const gears: Record<GearId, GearSpec> = {
     id: '1',
     label: '1ª marcha',
     short: '1ª',
-    ratio: 3.73,
+    ratio: 4.09,
     inputTeeth: 11,
-    outputTeeth: 41,
+    outputTeeth: 45,
     x: .318,
     sleeve: '12',
     sleeveShift: -.013,
     summary: 'Pinhão pequeno no primário aciona a maior coroa: máxima multiplicação de torque.',
-    detail: 'O motor dá 3,73 voltas para 1 volta do eixo secundário (16,8:1 com o diferencial). Pouca velocidade final, mas força máxima para vencer a inércia na arrancada.',
+    detail: 'No Sandero 1.0 SCe 2018 (JH3), o motor dá 4,09 voltas para 1 volta do eixo secundário (20,2:1 com o diferencial de 4,93:1). Força máxima para vencer a inércia na arrancada.',
   },
   '2': {
     id: '2',
     label: '2ª marcha',
     short: '2ª',
-    ratio: 2.05,
-    inputTeeth: 19,
-    outputTeeth: 39,
+    ratio: 2.24,
+    inputTeeth: 17,
+    outputTeeth: 38,
     x: .366,
     sleeve: '12',
     sleeveShift: .013,
     summary: 'Luva 1ª/2ª desliza para o outro lado e engata relação forte para ganhar embalo.',
-    detail: 'A engrenagem motora cresce e a movida diminui em relação à 1ª (total 9,2:1), ampliando a velocidade sem perder fôlego em subidas e saídas de esquina.',
+    detail: 'A engrenagem motora cresce e a movida diminui em relação à 1ª (total 11,0:1), ampliando a velocidade sem perder fôlego em subidas e saídas de esquina.',
   },
   '3': {
     id: '3',
@@ -111,7 +111,7 @@ export const gears: Record<GearId, GearSpec> = {
     sleeve: '34',
     sleeveShift: -.012,
     summary: 'Luva 3ª/4ª trava um par equilibrado para uso urbano e retomadas.',
-    detail: 'Com diâmetros mais próximos (total 6,3:1), o eixo secundário gira bem mais depressa que em 1ª e 2ª, mantendo o motor na faixa útil de torque.',
+    detail: 'Com diâmetros mais próximos (total 6,9:1), o eixo secundário gira bem mais depressa que em 1ª e 2ª, mantendo o motor na faixa útil de torque.',
   },
   '4': {
     id: '4',
@@ -124,26 +124,26 @@ export const gears: Record<GearId, GearSpec> = {
     sleeve: '34',
     sleeveShift: .012,
     summary: 'Engrenagens quase iguais: relação praticamente direta (1:1) antes do diferencial.',
-    detail: 'O eixo secundário acompanha quase 1 para 1 o giro do virabrequim (redução efetiva feita quase toda pelo diferencial de 4,50:1).',
+    detail: 'O eixo secundário acompanha quase 1 para 1 o giro do virabrequim (redução efetiva feita quase toda pelo diferencial de 4,93:1).',
   },
   '5': {
     id: '5',
     label: '5ª marcha (Sobremarcha)',
     short: '5ª',
-    ratio: 0.79,
+    ratio: 0.82,
     inputTeeth: 34,
-    outputTeeth: 27,
+    outputTeeth: 28,
     x: .496,
     sleeve: '5',
     sleeveShift: .011,
     summary: 'Engrenagem motora maior que a movida: o eixo secundário gira mais rápido que o motor.',
-    detail: 'Na sobremarcha (overdrive), 1 volta do motor gera 1,27 volta no eixo secundário, permitindo velocidade de cruzeiro com RPM mais baixo e menos consumo.',
+    detail: 'Na sobremarcha (overdrive, total 4,0:1), 1 volta do motor gera 1,22 volta no eixo secundário, permitindo velocidade de cruzeiro com RPM mais baixo e menos consumo.',
   },
   R: {
     id: 'R',
     label: 'Marcha à ré',
     short: 'Ré',
-    ratio: -3.55,
+    ratio: -3.53,
     inputTeeth: 11,
     outputTeeth: 39,
     idlerTeeth: 19,
@@ -267,5 +267,62 @@ export function gearboxKinematics(engineAngleDeg: number, shift: ShiftMotion) {
       s5: sleevePosition('5'),
     },
     reverseSlide,
+  }
+}
+
+const leverCoords: Record<GearId, { lateral: number, foreAft: number }> = {
+  N: { lateral: 0, foreAft: 0 },
+  '1': { lateral: -1, foreAft: 1 },
+  '2': { lateral: -1, foreAft: -1 },
+  '3': { lateral: 0, foreAft: 1 },
+  '4': { lateral: 0, foreAft: -1 },
+  '5': { lateral: 1, foreAft: 1 },
+  R: { lateral: 1, foreAft: -1 },
+}
+
+/**
+ * Computes the cabin H-gate shift lever position (lateral: -1..+1, foreAft: -1..+1)
+ * following the real 3-stage manual H-pattern motion: pull out -> cross neutral gate -> engage.
+ */
+export function shifterLeverPose(shift: ShiftMotion) {
+  const p = Math.max(0, Math.min(1, shift.shiftProgress))
+  const to = leverCoords[shift.gear]
+  if (p >= 1 || !shift.fromGear || shift.fromGear === shift.gear) {
+    return { lateral: to.lateral, foreAft: to.foreAft }
+  }
+  const from = leverCoords[shift.fromGear]
+  if (p < .24) return { lateral: from.lateral, foreAft: from.foreAft }
+  if (p < .44) {
+    const t = (p - .24) / .20
+    return { lateral: from.lateral, foreAft: from.foreAft * (1 - t) }
+  }
+  if (p < .58) {
+    const t = (p - .44) / .14
+    return { lateral: from.lateral + (to.lateral - from.lateral) * t, foreAft: 0 }
+  }
+  if (p < .76) {
+    const t = (p - .58) / .18
+    return { lateral: to.lateral, foreAft: to.foreAft * t }
+  }
+  return { lateral: to.lateral, foreAft: to.foreAft }
+}
+
+/**
+ * Returns which internal gear pair & synchronizer sleeve are actively transmitting torque
+ * for didactic gear-isolation filtering.
+ */
+export function activeGearComponents(gear: GearId) {
+  if (gear === 'R') {
+    return { forwardGear: undefined as GearId | undefined, sleeve: undefined as '12' | '34' | '5' | undefined, reverse: true, neutralDemo: false }
+  }
+  if (gear === 'N') {
+    return { forwardGear: '1' as GearId, sleeve: '12' as const, reverse: false, neutralDemo: true }
+  }
+  const spec = gears[gear]
+  return {
+    forwardGear: gear,
+    sleeve: spec.sleeve === '12' || spec.sleeve === '34' || spec.sleeve === '5' ? spec.sleeve : undefined,
+    reverse: false,
+    neutralDemo: false,
   }
 }

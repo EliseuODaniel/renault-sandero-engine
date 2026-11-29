@@ -8,12 +8,9 @@ type PathTrack = {
   flows: readonly DriveFlowKind[]
   curve: T.CatmullRomCurve3
   length: number
-  count: number
-  positions: T.BufferAttribute
-  dots: T.Points
-  guide: T.Line
-  arrow: T.Mesh
-  dotSize: number
+  tube: T.Mesh
+  tubeMaterial: T.ShaderMaterial
+  arrows: T.Mesh[]
   speed: number
   kind?: 'coolant-radiator' | 'coolant-bypass' | 'clutch-bridge' | 'fan-air'
 }
@@ -28,12 +25,55 @@ function circlePoints(x: number, y: number, z: number, radius: number, segments 
   })
 }
 
+function createFlowTubeMaterial(color: number, repeats: number) {
+  return new T.ShaderMaterial({
+    transparent: true,
+    depthTest: false,
+    depthWrite: false,
+    side: T.DoubleSide,
+    uniforms: {
+      uColor: { value: new T.Color(color) },
+      uPhase: { value: 0 },
+      uAlpha: { value: 0.88 },
+      uRepeats: { value: repeats },
+    },
+    vertexShader: `
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      void main() {
+        vUv = uv;
+        vNormalView = normalize(normalMatrix * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uColor;
+      uniform float uPhase;
+      uniform float uAlpha;
+      uniform float uRepeats;
+      varying vec2 vUv;
+      varying vec3 vNormalView;
+      void main() {
+        float wave = 0.5 + 0.5 * sin((vUv.x * uRepeats - uPhase) * 6.2831853);
+        float pulse = pow(wave, 2.6);
+        float core = 0.45 + 0.55 * abs(vNormalView.z);
+        vec3 col = mix(uColor * 0.85, uColor * 1.55 + vec3(0.18), pulse);
+        float alpha = uAlpha * (0.28 + 0.68 * pulse) * core;
+        gl_FragColor = vec4(col, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
+  })
+}
+
 export function createDriveFlows(scene: T.Scene) {
   const group = new T.Group()
   group.name = 'Fluxos do guia'
   scene.add(group)
 
-  const arrowGeometry = new T.ConeGeometry(.009, .026, 12)
+  const arrowGeometry = new T.ConeGeometry(.016, .042, 12)
+  const smallArrowGeometry = new T.ConeGeometry(.010, .028, 12)
   const up = new T.Vector3(0, 1, 0)
   const sample = new T.Vector3()
   const tangent = new T.Vector3()
@@ -42,31 +82,42 @@ export function createDriveFlows(scene: T.Scene) {
     flows: readonly DriveFlowKind[],
     points: readonly [number, number, number][],
     color: number,
-    options: { spacing?: number, dotSize?: number, speed?: number, kind?: PathTrack['kind'] } = {},
+    options: {
+      radius?: number
+      arrowCount?: number
+      smallArrows?: boolean
+      repeats?: number
+      speed?: number
+      kind?: PathTrack['kind']
+    } = {},
   ): PathTrack {
     const curve = makeCurve(points)
     const length = curve.getLength()
-    const count = Math.max(3, Math.ceil(length / (options.spacing ?? .065)))
-    const positions = new T.BufferAttribute(new Float32Array(count * 3), 3).setUsage(T.DynamicDrawUsage)
-    const dotSize = options.dotSize ?? .014
-    const dots = new T.Points(
-      new T.BufferGeometry().setAttribute('position', positions),
-      new T.PointsMaterial({ color, size: dotSize, depthTest: false, depthWrite: false, transparent: true, opacity: .95 }),
-    )
-    dots.frustumCulled = false
-    dots.renderOrder = 14
-    const guide = new T.Line(
-      new T.BufferGeometry().setFromPoints(curve.getPoints(72)),
-      new T.LineBasicMaterial({ color, transparent: true, opacity: .52, depthTest: false, depthWrite: false }),
-    )
-    guide.renderOrder = 13
-    const arrow = new T.Mesh(
-      arrowGeometry,
-      new T.MeshBasicMaterial({ color, transparent: true, opacity: .92, depthTest: false, depthWrite: false }),
-    )
-    arrow.renderOrder = 15
-    group.add(guide, dots, arrow)
-    return { flows, curve, length, count, positions, dots, guide, arrow, dotSize, speed: options.speed ?? .0016, kind: options.kind }
+    const radius = options.radius ?? .008
+    const tubularSegments = Math.max(24, Math.min(120, Math.round(length * 46)))
+    const repeats = options.repeats ?? Math.max(2.5, length * 3.8)
+    const tubeMaterial = createFlowTubeMaterial(color, repeats)
+    const tube = new T.Mesh(new T.TubeGeometry(curve, tubularSegments, radius, 10, false), tubeMaterial)
+    tube.frustumCulled = false
+    tube.renderOrder = 13
+
+    const arrowCount = options.arrowCount ?? Math.max(2, Math.min(7, Math.round(length / .42)))
+    const geo = options.smallArrows ? smallArrowGeometry : arrowGeometry
+    const arrowMat = new T.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: .95,
+      depthTest: false,
+      depthWrite: false,
+    })
+    const arrows = Array.from({ length: arrowCount }, () => {
+      const cone = new T.Mesh(geo, arrowMat)
+      cone.renderOrder = 15
+      group.add(cone)
+      return cone
+    })
+    group.add(tube)
+    return { flows, curve, length, tube, tubeMaterial, arrows, speed: options.speed ?? .0016, kind: options.kind }
   }
 
   const flywheelRing = circlePoints(flywheelMount.x, 0, 0, flywheelMount.ringRadius + .014)
@@ -80,27 +131,27 @@ export function createDriveFlows(scene: T.Scene) {
   ]
 
   const tracks: PathTrack[] = [
-    track(['start-crank', 'power-stroke', 'clutch-open', 'clutch-close', 'drivetrain'], flywheelRing, 0xffbe57, { spacing: .065, dotSize: .012, speed: .0022 }),
-    track(['start-crank'], pinionRing, 0x73d7ff, { spacing: .028, dotSize: .009, speed: -.0026 }),
-    track(['intake-air'], vehicleFlowPaths.airIntake, 0x62d1ff, { spacing: .058, dotSize: .018, speed: .0018 }),
-    track(['fuel-feed'], vehicleFlowPaths.fuelFeed, 0xffc354, { spacing: .105, dotSize: .032, speed: .0046 }),
-    track(['power-stroke'], pistonThrust, 0xff9f45, { spacing: .025, dotSize: .011, speed: .0018 }),
-    track(['coolant'], vehicleFlowPaths.coolantBypass, 0x6bcfff, { spacing: .055, dotSize: .012, speed: .0016, kind: 'coolant-bypass' }),
-    track(['coolant'], vehicleFlowPaths.coolantHot, 0xff9b42, { spacing: .065, dotSize: .015, speed: .0020, kind: 'coolant-radiator' }),
-    track(['coolant'], vehicleFlowPaths.coolantCold, 0x5ccaff, { spacing: .065, dotSize: .015, speed: .0020, kind: 'coolant-radiator' }),
-    track(['coolant'], [[-.11, .13, .47], [-.11, .13, .26]], 0x9be5ff, { spacing: .048, dotSize: .011, speed: .0014, kind: 'fan-air' }),
-    track(['coolant'], [[.11, .08, .47], [.11, .08, .26]], 0x9be5ff, { spacing: .048, dotSize: .011, speed: .0014, kind: 'fan-air' }),
-    track(['charging'], vehicleFlowPaths.beltDrive, 0xffbe57, { spacing: .042, dotSize: .011, speed: .0019 }),
-    track(['clutch-close'], vehicleFlowPaths.clutchInput, 0xffbe57, { spacing: .035, dotSize: .012, speed: .0018, kind: 'clutch-bridge' }),
-    track(['drivetrain'], vehicleFlowPaths.drivetrainLeft, 0xffbe57, { spacing: .068, dotSize: .018, speed: .0024 }),
-    track(['drivetrain'], vehicleFlowPaths.drivetrainRight, 0xffbe57, { spacing: .075, dotSize: .018, speed: .0024 }),
-    track(['drivetrain'], leftHubRing, 0x73d7ff, { spacing: .045, dotSize: .015, speed: .0018 }),
-    track(['drivetrain'], rightHubRing, 0x73d7ff, { spacing: .045, dotSize: .015, speed: .0018 }),
+    track(['start-crank', 'power-stroke', 'clutch-open', 'clutch-close', 'drivetrain'], flywheelRing, 0xffbe57, { radius: .006, arrowCount: 3, smallArrows: true, speed: .0022 }),
+    track(['start-crank'], pinionRing, 0x73d7ff, { radius: .0045, arrowCount: 2, smallArrows: true, speed: -.0026 }),
+    track(['intake-air'], vehicleFlowPaths.airIntake, 0x56d8ff, { radius: .015, arrowCount: 4, repeats: 5, speed: .0020 }),
+    track(['fuel-feed'], vehicleFlowPaths.fuelFeed, 0xffc645, { radius: .014, arrowCount: 7, repeats: 10, speed: .0048 }),
+    track(['power-stroke'], pistonThrust, 0xff9f45, { radius: .0055, arrowCount: 2, smallArrows: true, speed: .0018 }),
+    track(['coolant'], vehicleFlowPaths.coolantBypass, 0x6bcfff, { radius: .007, arrowCount: 2, smallArrows: true, speed: .0016, kind: 'coolant-bypass' }),
+    track(['coolant'], vehicleFlowPaths.coolantHot, 0xff9b42, { radius: .011, arrowCount: 3, speed: .0020, kind: 'coolant-radiator' }),
+    track(['coolant'], vehicleFlowPaths.coolantCold, 0x5ccaff, { radius: .011, arrowCount: 3, speed: .0020, kind: 'coolant-radiator' }),
+    track(['coolant'], [[-.11, .13, .47], [-.11, .13, .26]], 0x9be5ff, { radius: .007, arrowCount: 2, smallArrows: true, speed: .0014, kind: 'fan-air' }),
+    track(['coolant'], [[.11, .08, .47], [.11, .08, .26]], 0x9be5ff, { radius: .007, arrowCount: 2, smallArrows: true, speed: .0014, kind: 'fan-air' }),
+    track(['charging'], vehicleFlowPaths.beltDrive, 0xffbe57, { radius: .006, arrowCount: 3, smallArrows: true, speed: .0019 }),
+    track(['clutch-close'], vehicleFlowPaths.clutchInput, 0xffbe57, { radius: .007, arrowCount: 2, smallArrows: true, speed: .0018, kind: 'clutch-bridge' }),
+    track(['drivetrain'], vehicleFlowPaths.drivetrainLeft, 0xffbe57, { radius: .010, arrowCount: 3, smallArrows: true, speed: .0024 }),
+    track(['drivetrain'], vehicleFlowPaths.drivetrainRight, 0xffbe57, { radius: .010, arrowCount: 3, smallArrows: true, speed: .0024 }),
+    track(['drivetrain'], leftHubRing, 0x73d7ff, { radius: .007, arrowCount: 2, smallArrows: true, speed: .0018 }),
+    track(['drivetrain'], rightHubRing, 0x73d7ff, { radius: .007, arrowCount: 2, smallArrows: true, speed: .0018 }),
   ]
 
-  // Dedicated starter actuator indicator arrow (shows +X engagement in step 0 and -X retraction in step 4).
+  // Dedicated starter actuator indicator arrow (shows -X engagement in step 0 and +X retraction in step 4).
   const pinionCue = new T.Mesh(
-    new T.ConeGeometry(.010, .028, 12),
+    new T.ConeGeometry(.012, .030, 12),
     new T.MeshBasicMaterial({ color: 0x73d7ff, transparent: true, opacity: .95, depthTest: false, depthWrite: false }),
   )
   pinionCue.renderOrder = 16
@@ -112,14 +163,14 @@ export function createDriveFlows(scene: T.Scene) {
   const bridgePositions = new T.BufferAttribute(new Float32Array(bridgeDotsCount * 3), 3).setUsage(T.DynamicDrawUsage)
   const bridgeDots = new T.Points(
     new T.BufferGeometry().setAttribute('position', bridgePositions),
-    new T.PointsMaterial({ color: 0xffe082, size: .022, transparent: true, opacity: .95, depthTest: false, depthWrite: false }),
+    new T.PointsMaterial({ color: 0xffe082, size: .024, transparent: true, opacity: .95, depthTest: false, depthWrite: false }),
   )
   bridgeDots.frustumCulled = false
   bridgeDots.renderOrder = 18
   const bridgeLinePositions = new T.BufferAttribute(new Float32Array(33 * 3), 3).setUsage(T.DynamicDrawUsage)
   const bridgeLine = new T.Line(
     new T.BufferGeometry().setAttribute('position', bridgeLinePositions),
-    new T.LineBasicMaterial({ color: 0xffcf5c, transparent: true, opacity: .55, depthTest: false, depthWrite: false }),
+    new T.LineBasicMaterial({ color: 0xffcf5c, transparent: true, opacity: .6, depthTest: false, depthWrite: false }),
   )
   bridgeLine.frustumCulled = false
   bridgeLine.renderOrder = 17
@@ -134,30 +185,7 @@ export function createDriveFlows(scene: T.Scene) {
   const warmColor = new T.Color(0xffa047)
   const mixedColor = new T.Color()
 
-  // Dynamic per-gear 3D torque path inside the JH3 gearbox (1st..5th, Neutral, and Reverse via 3rd idler gear).
-  const gearFlowCount = 26
-  const gearFlowPositions = new T.BufferAttribute(new Float32Array(gearFlowCount * 3), 3).setUsage(T.DynamicDrawUsage)
-  const gearFlowDots = new T.Points(
-    new T.BufferGeometry().setAttribute('position', gearFlowPositions),
-    new T.PointsMaterial({ color: 0xffbe57, size: .016, transparent: true, opacity: .96, depthTest: false, depthWrite: false }),
-  )
-  gearFlowDots.frustumCulled = false
-  gearFlowDots.renderOrder = 16
-  const gearFlowLinePositions = new T.BufferAttribute(new Float32Array(65 * 3), 3).setUsage(T.DynamicDrawUsage)
-  const gearFlowLine = new T.Line(
-    new T.BufferGeometry().setAttribute('position', gearFlowLinePositions),
-    new T.LineBasicMaterial({ color: 0xffbe57, transparent: true, opacity: .68, depthTest: false, depthWrite: false }),
-  )
-  gearFlowLine.frustumCulled = false
-  gearFlowLine.renderOrder = 15
-  const gearFlowArrow = new T.Mesh(
-    arrowGeometry,
-    new T.MeshBasicMaterial({ color: 0xffbe57, transparent: true, opacity: .95, depthTest: false, depthWrite: false }),
-  )
-  gearFlowArrow.renderOrder = 17
-  gearFlowDots.visible = gearFlowLine.visible = gearFlowArrow.visible = false
-  group.add(gearFlowLine, gearFlowDots, gearFlowArrow)
-
+  // Dynamic per-gear volumetric 3D torque tube + moving arrows inside the JH3 gearbox.
   function gearPathPoints(gear: GearId): [number, number, number][] {
     const { inputAxis, outputAxis, finalPinionX, diffX, diffY, diffZ, reverseX } = gearboxLayout
     const spec = gears[gear]
@@ -170,7 +198,6 @@ export function createDriveFlows(scene: T.Scene) {
       ]
     }
     if (gear === 'R') {
-      // Detours visibly through the 3rd reverse idler gear on its offset shaft!
       return [
         [flywheelMount.x, 0, 0],
         [.240, inputAxis.y, inputAxis.z],
@@ -201,6 +228,29 @@ export function createDriveFlows(scene: T.Scene) {
     '5': makeCurve(gearPathPoints('5')),
     R: makeCurve(gearPathPoints('R')),
   }
+  const gearTubeMaterial = createFlowTubeMaterial(0xffbe57, 5.5)
+  const gearTubes: Record<GearId, T.Mesh> = {
+    N: new T.Mesh(new T.TubeGeometry(gearCurves.N, 36, .0075, 10, false), gearTubeMaterial),
+    '1': new T.Mesh(new T.TubeGeometry(gearCurves['1'], 56, .0085, 10, false), gearTubeMaterial),
+    '2': new T.Mesh(new T.TubeGeometry(gearCurves['2'], 56, .0085, 10, false), gearTubeMaterial),
+    '3': new T.Mesh(new T.TubeGeometry(gearCurves['3'], 56, .0085, 10, false), gearTubeMaterial),
+    '4': new T.Mesh(new T.TubeGeometry(gearCurves['4'], 56, .0085, 10, false), gearTubeMaterial),
+    '5': new T.Mesh(new T.TubeGeometry(gearCurves['5'], 56, .0085, 10, false), gearTubeMaterial),
+    R: new T.Mesh(new T.TubeGeometry(gearCurves.R, 64, .0095, 10, false), gearTubeMaterial),
+  }
+  for (const mesh of Object.values(gearTubes)) {
+    mesh.renderOrder = 15
+    mesh.visible = false
+    group.add(mesh)
+  }
+  const gearArrowMat = new T.MeshBasicMaterial({ color: 0xffbe57, transparent: true, opacity: .95, depthTest: false, depthWrite: false })
+  const gearFlowArrows = Array.from({ length: 4 }, () => {
+    const cone = new T.Mesh(smallArrowGeometry, gearArrowMat)
+    cone.renderOrder = 17
+    cone.visible = false
+    group.add(cone)
+    return cone
+  })
 
   function freeFlows(options?: SceneOptions): readonly DriveFlowKind[] {
     if (!options?.vehicleScope || options.guideVisual || options.systemFlows === false || options.particles <= 0) return []
@@ -228,85 +278,76 @@ export function createDriveFlows(scene: T.Scene) {
       const reverseDir = activeGear === 'R' ? -1 : 1
       const showGearMesh = activeFlows.includes('gearbox-mesh')
 
+      const hideGasFuel = options?.gasFuelFlows === false && !visual
       for (const item of tracks) {
         const isHubRing = item.curve.getLength() < .42 && item.flows.includes('drivetrain')
-        const active = (item.flows.some(flow => activeFlows.includes(flow))
+        const blockedByGasFuelToggle = hideGasFuel && item.flows.every(flow => flow === 'intake-air' || flow === 'fuel-feed')
+        const active = !blockedByGasFuelToggle && (item.flows.some(flow => activeFlows.includes(flow))
           || (showGearMesh && activeGear !== 'N' && isHubRing))
           && !(opaqueMode && item.kind === 'coolant-bypass')
-        item.guide.visible = item.dots.visible = item.arrow.visible = active
+        item.tube.visible = active
+        for (const cone of item.arrows) cone.visible = active
         if (!active) continue
 
-        let alpha = opaqueMode ? .78 : 1
-        if (item.kind === 'coolant-radiator') alpha *= .14 + .86 * radiatorOpen
+        let alpha = opaqueMode ? .82 : 1
+        if (item.kind === 'coolant-radiator') alpha *= .18 + .82 * radiatorOpen
         else if (item.kind === 'fan-air') alpha *= radiatorOpen
         else if (item.kind === 'clutch-bridge') alpha *= clutchCoupled
         else if (item.kind === 'coolant-bypass') {
           mixedColor.copy(coolColor).lerp(warmColor, Math.min(1, progress * 1.4))
-          ;(item.dots.material as T.PointsMaterial).color.copy(mixedColor)
-          ;(item.guide.material as T.LineBasicMaterial).color.copy(mixedColor)
-          ;(item.arrow.material as T.MeshBasicMaterial).color.copy(mixedColor)
+          item.tubeMaterial.uniforms.uColor.value.copy(mixedColor)
+          ;(item.arrows[0].material as T.MeshBasicMaterial).color.copy(mixedColor)
         }
 
-        const guideMat = item.guide.material as T.LineBasicMaterial
-        const dotMat = item.dots.material as T.PointsMaterial
-        const arrowMat = item.arrow.material as T.MeshBasicMaterial
+        const arrowMat = item.arrows[0].material as T.MeshBasicMaterial
         if (isHubRing && showGearMesh) {
           const hubHex = activeGear === 'R' ? 0xff6e6e : 0x73d7ff
-          guideMat.color.setHex(hubHex)
-          dotMat.color.setHex(hubHex)
+          item.tubeMaterial.uniforms.uColor.value.setHex(hubHex)
           arrowMat.color.setHex(hubHex)
         }
-        guideMat.depthTest = dotMat.depthTest = arrowMat.depthTest = opaqueMode
-        guideMat.opacity = .52 * alpha
-        dotMat.opacity = .95 * alpha
-        arrowMat.opacity = .92 * alpha
-        item.arrow.visible = alpha > .22
+        item.tubeMaterial.depthTest = arrowMat.depthTest = opaqueMode
+        item.tubeMaterial.uniforms.uAlpha.value = .90 * alpha
+        arrowMat.opacity = .95 * alpha
 
         const speed = isHubRing && showGearMesh ? item.speed * reverseDir / Math.max(.79, Math.abs(gears[activeGear].ratio) / 2.2) : item.speed
         const travelOffset = ((angle * speed) / item.length % 1 + 1) % 1
-        for (let i = 0; i < item.count; i++) {
-          const u = (i / item.count + travelOffset) % 1
-          item.curve.getPointAt(u, sample)
-          item.positions.setXYZ(i, sample.x, sample.y, sample.z)
-        }
-        item.positions.needsUpdate = true
+        item.tubeMaterial.uniforms.uPhase.value = travelOffset * item.tubeMaterial.uniforms.uRepeats.value
 
-        const headU = (travelOffset + .5) % 1
-        item.curve.getPointAt(headU, item.arrow.position)
-        item.curve.getTangentAt(headU, tangent)
-        if (speed < 0) tangent.negate()
-        item.arrow.quaternion.setFromUnitVectors(up, tangent.normalize())
+        const showArrows = alpha > .22
+        for (let i = 0; i < item.arrows.length; i++) {
+          const cone = item.arrows[i]
+          cone.visible = showArrows
+          if (!showArrows) continue
+          const u = (i / item.arrows.length + travelOffset) % 1
+          item.curve.getPointAt(u, cone.position)
+          item.curve.getTangentAt(u, tangent)
+          if (speed < 0) tangent.negate()
+          cone.quaternion.setFromUnitVectors(up, tangent.normalize())
+        }
       }
 
-      // Render dynamic per-gear torque flow path through the exact meshed gear pair (or reverse idler!).
-      gearFlowDots.visible = gearFlowLine.visible = gearFlowArrow.visible = showGearMesh
+      // Render dynamic per-gear volumetric torque tube & moving arrows inside the JH3 gearbox.
+      for (const [id, mesh] of Object.entries(gearTubes)) {
+        mesh.visible = showGearMesh && id === activeGear
+      }
+      for (const cone of gearFlowArrows) cone.visible = showGearMesh
       if (showGearMesh) {
         const curve = gearCurves[activeGear]
         const colorHex = activeGear === 'R' ? 0xff6e6e : activeGear === 'N' ? 0x73d7ff : 0xffbe57
-        ;(gearFlowLine.material as T.LineBasicMaterial).color.setHex(colorHex)
-        ;(gearFlowDots.material as T.PointsMaterial).color.setHex(colorHex)
-        ;(gearFlowArrow.material as T.MeshBasicMaterial).color.setHex(colorHex)
-        ;(gearFlowLine.material as T.LineBasicMaterial).depthTest = opaqueMode
-        ;(gearFlowDots.material as T.PointsMaterial).depthTest = opaqueMode
-        ;(gearFlowArrow.material as T.MeshBasicMaterial).depthTest = opaqueMode
-        for (let i = 0; i <= 64; i++) {
-          curve.getPoint(i / 64, sample)
-          gearFlowLinePositions.setXYZ(i, sample.x, sample.y, sample.z)
-        }
-        gearFlowLinePositions.needsUpdate = true
+        gearTubeMaterial.uniforms.uColor.value.setHex(colorHex)
+        gearArrowMat.color.setHex(colorHex)
+        gearTubeMaterial.depthTest = gearArrowMat.depthTest = opaqueMode
         const len = curve.getLength()
         const flowSpeed = activeGear === 'N' ? .0016 : .0016 + .0014 / Math.max(.79, Math.abs(gears[activeGear].ratio))
         const offset = ((angle * flowSpeed) / len % 1 + 1) % 1
-        for (let i = 0; i < gearFlowCount; i++) {
-          const u = (i / gearFlowCount + offset) % 1
-          curve.getPointAt(u, sample)
-          gearFlowPositions.setXYZ(i, sample.x, sample.y, sample.z)
+        gearTubeMaterial.uniforms.uPhase.value = offset * gearTubeMaterial.uniforms.uRepeats.value
+        for (let i = 0; i < gearFlowArrows.length; i++) {
+          const u = (i / gearFlowArrows.length + offset) % 1
+          const cone = gearFlowArrows[i]
+          curve.getPointAt(u, cone.position)
+          curve.getTangentAt(u, tangent)
+          cone.quaternion.setFromUnitVectors(up, tangent.normalize())
         }
-        gearFlowPositions.needsUpdate = true
-        const headU = (offset + .45) % 1
-        curve.getPointAt(headU, gearFlowArrow.position)
-        curve.getTangentAt(headU, tangent)
-        gearFlowArrow.quaternion.setFromUnitVectors(up, tangent.normalize())
       }
 
       // Starter engagement (-X toward flywheel) in step 0 and retraction (+X away) in step 4.
@@ -357,7 +398,6 @@ export function createDriveFlows(scene: T.Scene) {
         bridgeDots.visible = bridgeLine.visible = false
       }
 
-      // Keep crank-angle dependency referenced cleanly.
       void degrees
     },
   }

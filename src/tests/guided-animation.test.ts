@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { Points, Scene } from 'three'
+import { Mesh, Points, Scene } from 'three'
 import { createCurrent } from '../scene/effects/current'
 import { createDriveFlows } from '../scene/effects/drive-flows'
 import { createGases } from '../scene/effects/gases'
@@ -70,12 +70,12 @@ it('exibe fluxos 3D, ponte de transição e sequência física de arranque, embr
     }
   }
   const group = scene.children[0]
-  const visiblePoints = () => group.children.filter((node): node is Points => node instanceof Points && node.visible)
+  const visibleFlowMeshes = () => group.children.filter((node): node is Mesh => node instanceof Mesh && node.visible)
 
-  // Step 10 (Chegar às rodas) lights up drivetrain + both wheel hubs and shows bridge during transition.
+  // Step 10 (Chegar às rodas) lights up volumetric drivetrain tubes + arrows and shows bridge during transition.
   flows.update(45, { visual: visualFor(10, true), progress: .5, transition: .4, entering: true })
   expect(group.visible).toBe(true)
-  expect(visiblePoints().length).toBeGreaterThanOrEqual(4)
+  expect(visibleFlowMeshes().length).toBeGreaterThanOrEqual(4)
 
   // Physical sequence on starter pinion, clutch displacement, and axle rotation.
   const assembly = new Assembly()
@@ -148,11 +148,11 @@ it('exibe fluxo de combustível até o motor e fumaça no escapamento em Sistema
   gases.update(state0, defaultTiming, baseOptions, 1)
 
   const flowGroup = scene.getObjectByName('Fluxos do guia')!
-  const visibleFlowDots = () => flowGroup.children.filter((node): node is Points => node instanceof Points && node.visible)
+  const visibleFlowMeshes = () => flowGroup.children.filter((node): node is Mesh => node instanceof Mesh && node.visible)
   expect(flowGroup.visible).toBe(true)
-  expect(visibleFlowDots().length).toBeGreaterThanOrEqual(3)
+  expect(visibleFlowMeshes().length).toBeGreaterThanOrEqual(3)
 
-  const pipeStream = scene.getObjectByName('vehicle-exhaust-stream') as Points
+  const pipeStream = scene.getObjectByName('vehicle-exhaust-stream') as Mesh
   const plume = scene.getObjectByName('tailpipe-smoke-plume') as Points
   expect(pipeStream.visible).toBe(true)
   expect(plume.visible).toBe(true)

@@ -74,10 +74,27 @@ it('posiciona bateria, câmbio, filtro de ar e distribuição nos lados reais do
   const centerX = (id: string) => partBounds(assembly, id).getCenter(new T.Vector3()).x
   // Looking from the front bumper (+Z -> -Z), +X is the viewer's right (driver side)
   // and -X is the viewer's left (passenger side).
-  for (const driverSide of ['battery', 'ecu', 'transmission', 'clutch', 'flywheel', 'starter', 'airbox', 'airfilter', 'throttle', 'thermostat', 'muffler']) {
+  for (const driverSide of ['battery', 'ecu', 'transmission', 'clutch', 'flywheel', 'starter', 'airbox', 'airfilter', 'throttle', 'thermostat', 'muffler', 'brakeBooster', 'absModule', 'washerFuse']) {
     expect(centerX(driverSide), `${driverSide} à direita (+X, lado do motorista)`).toBeGreaterThan(0)
   }
-  for (const passengerSide of ['chain', 'timingcover', 'belt', 'alternator', 'water', 'oilpump', 'expansionTank', 'coldStart', 'piston-1']) {
+  for (const passengerSide of ['chain', 'timingcover', 'belt', 'alternator', 'water', 'oilpump', 'expansionTank', 'coldStart', 'piston-1', 'washerTank', 'washerPump']) {
     expect(centerX(passengerSide), `${passengerSide} à esquerda (-X, lado do passageiro)`).toBeLessThan(0)
+  }
+
+  // Ensure driver-side (+X) battery & ECU stay cleanly clear of the front-left MacPherson coil spring!
+  const batteryBox = partBounds(assembly, 'battery')
+  const ecuBox = partBounds(assembly, 'ecu')
+  const frontSusp = assembly.parts.find(p => p.info.id === 'frontSuspension')!
+  const springBoxes: T.Box3[] = []
+  frontSusp.object.traverse(obj => {
+    if (obj instanceof T.Mesh && obj.geometry instanceof T.TubeGeometry) {
+      const box = new T.Box3().setFromObject(obj)
+      if (box.min.y > 0.05) springBoxes.push(box)
+    }
+  })
+  expect(springBoxes.length).toBeGreaterThanOrEqual(2)
+  for (const springBox of springBoxes) {
+    expect(batteryBox.intersectsBox(springBox), 'bateria não encosta na mola McPherson').toBe(false)
+    expect(ecuBox.intersectsBox(springBox), 'central ECU não encosta na mola McPherson').toBe(false)
   }
 })

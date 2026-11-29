@@ -1,4 +1,4 @@
-import { ArrowLeftRight, BookOpen } from 'lucide-react'
+import { ArrowLeftRight, BookOpen, Crosshair, Eye, Gauge, Layers3 } from 'lucide-react'
 import { finalDriveRatio, gears, transmissionMetrics, type GearId } from '../../engine/kinematics/transmission'
 import { performanceAt, type Fuel } from '../../engine/telemetry/performance'
 import { format } from '../controls/inputs'
@@ -8,29 +8,90 @@ type Props = {
   shifting: boolean
   rpm: number
   fuel: Fuel
+  isolateActive: boolean
+  hideCase: boolean
+  slowMo: boolean
   onShift: (gear: GearId) => void
+  onToggleIsolate: () => void
+  onToggleHideCase: () => void
+  onToggleSlowMo: () => void
+  onFocusGearbox: () => void
   onOpenGuide: () => void
 }
 
 const topRow: readonly GearId[] = ['1', '3', '5']
 const bottomRow: readonly GearId[] = ['2', '4', 'R']
 
-export function GearboxControl({ gear, shifting, rpm, fuel, onShift, onOpenGuide }: Props) {
+export function GearboxControl({
+  gear,
+  shifting,
+  rpm,
+  fuel,
+  isolateActive,
+  hideCase,
+  slowMo,
+  onShift,
+  onToggleIsolate,
+  onToggleHideCase,
+  onToggleSlowMo,
+  onFocusGearbox,
+  onOpenGuide,
+}: Props) {
   const perf = performanceAt(rpm, fuel)
   const metrics = transmissionMetrics(gear, rpm, perf.torque)
   const isReverse = gear === 'R'
   const isNeutral = gear === 'N'
+  const maxTeeth = 44
 
   return (
     <section className="gearbox-panel" aria-label="Câmbio manual JH3">
       <div className="gearbox-head">
         <div>
-          <span className="gearbox-kicker">CÂMBIO MANUAL JH3 · 5 MARCHAS + RÉ</span>
+          <span className="gearbox-kicker">CÂMBIO MANUAL JH3 · ALAVANCA EM H CONECTADA · 5 MARCHAS + RÉ</span>
           <strong>{metrics.gear.label}</strong>
         </div>
-        <button type="button" className="secondary gearbox-guide-btn" onClick={onOpenGuide}>
-          <BookOpen size={14} /> Guia: Câmbio e marchas
+        <div className="gearbox-head-actions">
+          <button type="button" className="secondary gearbox-guide-btn" onClick={onFocusGearbox}>
+            <Crosshair size={14} /> Focar câmbio
+          </button>
+          <button type="button" className="secondary gearbox-guide-btn" onClick={onOpenGuide}>
+            <BookOpen size={14} /> Guia: Câmbio e marchas
+          </button>
+        </div>
+      </div>
+
+      <div className="gearbox-simplify-bar" role="group" aria-label="Simplificações didáticas do câmbio">
+        <button
+          type="button"
+          className="secondary gearbox-filter-btn"
+          aria-pressed={isolateActive}
+          onClick={onToggleIsolate}
+        >
+          <Eye size={14} /> Só engrenagens da marcha
         </button>
+        <button
+          type="button"
+          className="secondary gearbox-filter-btn"
+          aria-pressed={hideCase}
+          onClick={onToggleHideCase}
+        >
+          <Layers3 size={14} /> Sem carcaça do câmbio
+        </button>
+        <button
+          type="button"
+          className="secondary gearbox-filter-btn"
+          aria-pressed={slowMo}
+          onClick={onToggleSlowMo}
+        >
+          <Gauge size={14} /> Câmera lenta (ver dentes)
+        </button>
+      </div>
+
+      <div className="gearbox-color-legend" aria-label="Legenda de cores das engrenagens 3D">
+        <span><i className="gb-dot-drive" /> Motora (primário)</span>
+        <span><i className="gb-dot-driven" /> Movida (secundário)</span>
+        <span><i className="gb-dot-sleeve" /> Luva travada</span>
+        <span><i className="gb-dot-rev" /> 3ª engrenagem da Ré</span>
       </div>
 
       <div className="gearbox-grid">
@@ -67,12 +128,49 @@ export function GearboxControl({ gear, shifting, rpm, fuel, onShift, onOpenGuide
         <div className="gearbox-info">
           <p className="gearbox-summary">{metrics.gear.summary}</p>
           <p className="gearbox-detail">{metrics.gear.detail}</p>
+
+          <div className="gearbox-flow-strip" aria-label="Caminho mecânico da marcha ativa">
+            {isNeutral ? (
+              <span>
+                Alavanca em <strong>N</strong> → cabos centralizam as luvas → <strong>eixo primário gira (↻)</strong>, mas <strong>eixo secundário e rodas ficam parados</strong>.
+              </span>
+            ) : isReverse ? (
+              <span>
+                Alavanca na <strong>Ré</strong> → garfo desliza a <strong>3ª engrenagem</strong> → Primário ({metrics.gear.inputTeeth}d ↻) → <strong>Intermediária ({metrics.gear.idlerTeeth}d ↺)</strong> → Secundário ({metrics.gear.outputTeeth}d ↻ invertido!) → <strong>Rodas para trás</strong>.
+              </span>
+            ) : (
+              <span>
+                Alavanca em <strong>{metrics.gear.short}</strong> → cabos/trambulador movem a <strong>luva {metrics.gear.sleeve}</strong> → Motora ({metrics.gear.inputTeeth}d ↻) → Movida ({metrics.gear.outputTeeth}d ↺) → Diferencial (4,50:1) → <strong>Rodas para frente</strong>.
+              </span>
+            )}
+          </div>
+
+          {!isNeutral && (
+            <div className="gearbox-teeth-compare" aria-label="Comparação de tamanho das engrenagens">
+              <div>
+                <span>Motora ({metrics.gear.inputTeeth} dentes)</span>
+                <div className="gb-bar-track"><i className="drive" style={{ width: `${Math.round((metrics.gear.inputTeeth / maxTeeth) * 100)}%` }} /></div>
+              </div>
+              {isReverse && metrics.gear.idlerTeeth && (
+                <div>
+                  <span>3ª Intermediária ({metrics.gear.idlerTeeth} dentes)</span>
+                  <div className="gb-bar-track"><i className="reverse" style={{ width: `${Math.round((metrics.gear.idlerTeeth / maxTeeth) * 100)}%` }} /></div>
+                </div>
+              )}
+              <div>
+                <span>Movida ({metrics.gear.outputTeeth} dentes)</span>
+                <div className="gb-bar-track"><i className="driven" style={{ width: `${Math.round((metrics.gear.outputTeeth / maxTeeth) * 100)}%` }} /></div>
+              </div>
+            </div>
+          )}
+
           {isReverse && (
             <div className="reverse-callout">
               <ArrowLeftRight size={14} />
               <span><strong>Diferença da Ré:</strong> usa uma 3ª engrenagem intermediária de dentes retos sem sincronizador — 2 inversões de sentido fazem as rodas girarem para trás.</span>
             </div>
           )}
+
           <dl className="gearbox-metrics">
             <div>
               <dt>Relação total</dt>

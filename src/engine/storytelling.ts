@@ -6,13 +6,44 @@ import type { CylinderId } from './specifications/b4d'
 import { fuelLabels, type Fuel } from './telemetry/performance'
 import type { CameraView, Mode, SceneOptions } from '../scene/view'
 
+export type ExplorationLevel = 'car' | 'engine' | 'cylinder'
+
+export const levelMeta: Record<ExplorationLevel, { short: string, scale: string, title: string, hint: string }> = {
+  car: {
+    short: '1 · Carro',
+    scale: 'Macro',
+    title: 'Carro inteiro',
+    hint: 'Cofre, tanque, escapamento e transmissão',
+  },
+  engine: {
+    short: '2 · Motor',
+    scale: 'Médio',
+    title: 'Motor 3 cilindros',
+    hint: 'Bloco B4D, sincronismo, corte e remoção de carcaça',
+  },
+  cylinder: {
+    short: '3 · Cilindro',
+    scale: 'Micro',
+    title: 'Dentro do cilindro',
+    hint: 'Válvulas, injeção de gasolina, centelha, fumaça e peças',
+  },
+}
+
+export function resolveExplorationLevel(options: SceneOptions): ExplorationLevel {
+  if (options.vehicleScope) return 'car'
+  if (options.didactic || ['injection', 'combustion', 'flow', 'isolated'].includes(options.mode)) {
+    return 'cylinder'
+  }
+  return 'engine'
+}
+
 export type StoryChapterId =
-  | 'architecture'
+  | 'car-overview'
   | 'electrical'
-  | 'fuel-intake'
-  | 'combustion'
-  | 'vital-fluids'
-  | 'exhaust-flow'
+  | 'fuel-path'
+  | 'engine-internals'
+  | 'cylinder-intake-spark'
+  | 'cylinder-oil-exhaust'
   | 'transmission'
   | 'full-drive'
 
@@ -24,6 +55,8 @@ export type StoryTarget = {
   selected: string
   cylinder?: CylinderId
   oilHighlight?: boolean
+  didactic?: boolean
+  stripHousing?: boolean
   runEngine?: boolean
   guide?: Lesson
 }
@@ -31,41 +64,42 @@ export type StoryTarget = {
 export type StoryChapter = {
   id: StoryChapterId
   number: number
+  level: ExplorationLevel
   shortTitle: string
   title: string
   narrative: string
-  cue: string
   nextBridge: string
+  deepGuide?: { lesson: Lesson, label: string }
   target: StoryTarget
 }
 
 export const storyChapters: readonly StoryChapter[] = [
   {
-    id: 'architecture',
+    id: 'car-overview',
     number: 1,
-    shortTitle: '1. Arquitetura',
-    title: 'Onde tudo começa: o três-cilindros 1.0 SCe',
+    level: 'car',
+    shortTitle: '1. O carro todo',
+    title: 'Visão geral: onde cada sistema fica no Sandero 1.0 SCe',
     narrative:
-      'O motor Renault B4D HS de 999 cm³ combina 3 cilindros em linha, cabeçote DOHC de 12 válvulas com duplo variador de fase (VVT) no lado esquerdo (passageiro) e volante acoplado à transmissão no lado direito (motorista).',
-    cue: 'Gire o corte técnico, alterne para Vista explodida ou clique em qualquer peça para ver sua função mecânica.',
-    nextBridge: 'Próximo passo: dar partida elétrica com a bateria 12 V e o motor de arranque.',
+      'Começamos pelo macro: o motor 3 cilindros fica na dianteira com bateria, filtro de ar e câmbio à direita (lado do motorista), reservatórios à esquerda (passageiro) e tanque de 50 L e escapamento sob o assoalho.',
+    nextBridge: 'Próximo passo: dar a partida elétrica pela bateria de 12 V.',
     target: {
-      mode: 'cutaway',
-      vehicleScope: false,
+      mode: 'assembly',
+      vehicleScope: true,
       vehicleView: 'overview',
-      camera: 'studio',
-      selected: 'piston-2',
+      camera: 'vehicle',
+      selected: 'radiator',
     },
   },
   {
     id: 'electrical',
     number: 2,
+    level: 'car',
     shortTitle: '2. Partida 12 V',
-    title: 'Da bateria ao arranque: acordando o virabrequim',
+    title: 'Da chave ao arranque: acordando o motor',
     narrative:
-      'Ao acionar a ignição, a bateria 12 V (à direita do cofre) envia corrente pelos cabos principais ao motor de partida. O pinhão avança sobre a cremalheira do volante e tira o virabrequim da inércia.',
-    cue: 'Observe no cofre a bateria e a ECU à direita e a rota elétrica até o arranque e o alternador.',
-    nextBridge: 'Próximo passo: alimentar os cilindros com gasolina pressurizada do tanque e ar filtrado.',
+      'A bateria de 12 V (à direita do cofre) envia corrente ao motor de partida. O pinhão engrena no volante do motor e inicia o giro do virabrequim.',
+    nextBridge: 'Próximo passo: trazer gasolina pressurizada do tanque até os injetores.',
     target: {
       mode: 'xray',
       vehicleScope: true,
@@ -76,89 +110,94 @@ export const storyChapters: readonly StoryChapter[] = [
     },
   },
   {
-    id: 'fuel-intake',
+    id: 'fuel-path',
     number: 3,
+    level: 'car',
     shortTitle: '3. Gasolina e ar',
-    title: 'Do tanque à flauta: gasolina pressurizada e ar filtrado',
+    title: 'Do tanque de 50 L até a flauta dos injetores',
     narrative:
-      'A bomba elétrica no tanque traseiro de 50 L envia gasolina pelo filtro até a flauta dos 3 injetores, enquanto o ar entra pela caixa de ar à direita, passa pelo corpo de borboleta e encontra o jato pulverizado no duto.',
-    cue: 'Acompanhe o pulso dourado do injetor no duto antes da abertura das duas válvulas de admissão.',
-    nextBridge: 'Próximo passo: comprimir a mistura ar-gasolina a 12:1 e disparar a centelha da vela.',
-    target: {
-      mode: 'injection',
-      vehicleScope: false,
-      vehicleView: 'overview',
-      camera: 'fuel',
-      selected: 'injector-1',
-      cylinder: 1,
-    },
-  },
-  {
-    id: 'combustion',
-    number: 4,
-    shortTitle: '4. Ciclo e ignição',
-    title: 'Dentro do cilindro: compressão 12:1, centelha e expansão',
-    narrative:
-      'Com as válvulas fechadas, o pistão comprime a mistura de gasolina e ar. Perto do ponto morto superior, a vela dispara a centelha na sequência 1–2–3 e a frente de chama empurra o pistão gerando trabalho.',
-    cue: 'Percorra os 4 tempos em câmera lenta ou congele a centelha e a frente de chama na câmara.',
-    nextBridge: 'Próximo passo: proteger o motor em giro com óleo sob pressão e controle térmico.',
-    target: {
-      mode: 'combustion',
-      vehicleScope: false,
-      vehicleView: 'overview',
-      camera: 'chamber',
-      selected: 'plug-1',
-      cylinder: 1,
-      guide: 'cycle',
-    },
-  },
-  {
-    id: 'vital-fluids',
-    number: 5,
-    shortTitle: '5. Óleo e calor',
-    title: 'Sobrevivência mecânica: lubrificação e arrefecimento',
-    narrative:
-      'Com a combustão ativa, o pescador aspira óleo do cárter e a bomba distribui pressão aos mancais, comandos e corrente. Em paralelo, o líquido de arrefecimento retira calor do bloco e o dissipa no radiador.',
-    cue: 'Alterne as etapas do circuito de óleo (aspiração azul, pressão âmbar e retorno verde) e veja o trocador de calor.',
-    nextBridge: 'Próximo passo: acompanhar a onda sonora e os gases queimados até a ponteira do escapamento.',
+      'A bomba elétrica envia gasolina pelo tubo dourado até a flauta sobre o motor, enquanto o ar filtrado entra pelo lado direito em direção ao coletor de admissão.',
+    nextBridge: 'Próximo passo: aproximar para o motor sem carcaça e ver as peças internas em movimento.',
     target: {
       mode: 'xray',
       vehicleScope: true,
-      vehicleView: 'lubrication',
-      camera: 'studio',
-      selected: 'oilpump',
-      oilHighlight: true,
+      vehicleView: 'fuel',
+      camera: 'vehicle',
+      selected: 'fuelPump',
       runEngine: true,
     },
   },
   {
-    id: 'exhaust-flow',
-    number: 6,
-    shortTitle: '6. Som e escape',
-    title: 'Do coletor integrado à fumaça na ponteira traseira',
+    id: 'engine-internals',
+    number: 4,
+    level: 'engine',
+    shortTitle: '4. Motor por dentro',
+    title: 'Sem carcaça: só as peças que realmente se movem',
     narrative:
-      'Antes do fim da descida, as válvulas de escape abrem e liberam o pulso acústico pelo coletor integrado ao cabeçote. Os gases atravessam o catalisador e os silenciosos até sair como fumaça pela ponteira.',
-    cue: 'Ouça em 0,01× a diferença entre o som da queima no topo e o pulso de abertura do escape.',
-    nextBridge: 'Próximo passo: levar o torque do volante ao câmbio manual JH3 de 5 marchas e Ré.',
+      'Removendo o bloco e as tampas, vemos o coração do B4D HS: virabrequim girando os 3 pistões defasados em 120°, corrente acionando os 2 comandos DOHC e as 12 válvulas abrindo em sincronismo.',
+    nextBridge: 'Próximo passo: entrar no micro — dentro do Cilindro 1 para ver válvulas e centelha.',
     target: {
-      mode: 'flow',
+      mode: 'cutaway',
       vehicleScope: false,
       vehicleView: 'overview',
-      camera: 'exhaust',
-      selected: 'exhaust-1',
+      camera: 'studio',
+      selected: 'piston-2',
+      stripHousing: true,
+      runEngine: true,
+    },
+  },
+  {
+    id: 'cylinder-intake-spark',
+    number: 5,
+    level: 'cylinder',
+    shortTitle: '5. Admissão e queima',
+    title: 'Dentro do cilindro: válvulas de admissão, gasolina e centelha',
+    narrative:
+      'No corte didático 3D do Cilindro 1, a válvula de admissão abre para a entrada da mistura azul-ciano com gasolina, o pistão comprime a 12:1 e a vela dispara a centelha que gera a chama laranja.',
+    nextBridge: 'Próximo passo: observar a lubrificação a óleo e a válvula de escape liberando a fumaça.',
+    deepGuide: { lesson: 'cycle', label: 'Aprofundar: Ciclo de um cilindro' },
+    target: {
+      mode: 'cutaway',
+      vehicleScope: false,
+      vehicleView: 'overview',
+      camera: 'studio',
+      selected: 'piston-1',
       cylinder: 1,
+      didactic: true,
+      runEngine: true,
+    },
+  },
+  {
+    id: 'cylinder-oil-exhaust',
+    number: 6,
+    level: 'cylinder',
+    shortTitle: '6. Óleo e fumaça',
+    title: 'Lubrificação no cárter e saída dos gases pelo escape',
+    narrative:
+      'Enquanto o óleo dourado lubrifica mancais, biela e a parede do cilindro estritamente abaixo dos anéis, a válvula de escape se abre e conduz os gases quentes para fora do cabeçote.',
+    nextBridge: 'Próximo passo: levar o giro do motor ao câmbio manual JH3 de 5 marchas e Ré.',
+    target: {
+      mode: 'cutaway',
+      vehicleScope: false,
+      vehicleView: 'overview',
+      camera: 'studio',
+      selected: 'oilpump',
+      cylinder: 1,
+      didactic: true,
+      oilHighlight: true,
       runEngine: true,
     },
   },
   {
     id: 'transmission',
     number: 7,
+    level: 'car',
     shortTitle: '7. Câmbio e Ré',
-    title: 'Multiplicando força: as 5 marchas do JH3 e a inversão da Ré',
+    title: 'Multiplicando torque: as 5 marchas e a 3ª engrenagem da Ré',
     narrative:
-      'À direita do motor, a embreagem acopla o volante ao eixo primário do câmbio JH3. As luvas sincronizadoras engatam de 1ª a 5ª com 2 engrenagens em contato, enquanto a Ré insere uma 3ª engrenagem intermediária para girar as rodas para trás.',
-    cue: 'Troque as marchas no seletor em H (1ª a 5ª, Neutro e Ré) ou abra o guia detalhado do câmbio.',
-    nextBridge: 'Próximo passo: unir partida, fluxo de gasolina, fumaça no escape e tração nas rodas em Raio X.',
+      'À direita do motor, a embreagem acopla o volante ao câmbio JH3. De 1ª a 5ª atuam 2 engrenagens sincronizadas; na Ré entra uma 3ª engrenagem intermediária que inverte o giro das rodas.',
+    nextBridge: 'Próximo passo: unir todos os sistemas do carro funcionando juntos em Raio X.',
+    deepGuide: { lesson: 'gearbox', label: 'Aprofundar: Câmbio e marchas' },
     target: {
       mode: 'xray',
       vehicleScope: true,
@@ -171,19 +210,19 @@ export const storyChapters: readonly StoryChapter[] = [
   {
     id: 'full-drive',
     number: 8,
-    shortTitle: '8. Movimento total',
-    title: 'Do cofre às rodas: todos os sistemas em sintonia',
+    level: 'car',
+    shortTitle: '8. Tudo em movimento',
+    title: 'Síntese completa: gasolina vira fumaça no escape e giro nas rodas',
     narrative:
-      'Na visão completa em Raio X, a gasolina flui do tanque de 50 L ao motor, a combustão gira o virabrequim, o alternador recarrega a bateria, a fumaça deixa a ponteira traseira e o diferencial traciona os semieixos.',
-    cue: 'Acompanhe as 11 etapas animadas da partida ao movimento ou explore todos os fluxos 3D do carro.',
-    nextBridge: 'Jornada completa: volte a qualquer capítulo ou ajuste sincronismo, RPM e gráficos de potência.',
+      'Em Raio X completo, acompanhe todo o percurso ao mesmo tempo: gasolina vindo do tanque de 50 L, ar entrando na dianteira, arrefecimento no radiador e fumaça saindo pela ponteira traseira.',
+    nextBridge: 'História concluída! Você pode rever qualquer capítulo ou clicar em Exploração livre.',
+    deepGuide: { lesson: 'drive', label: 'Aprofundar: Da partida ao movimento' },
     target: {
       mode: 'xray',
       vehicleScope: true,
       vehicleView: 'overview',
       camera: 'vehicle',
       selected: 'axle',
-      guide: 'drive',
       runEngine: true,
     },
   },
@@ -194,20 +233,22 @@ export function resolveStoryChapter(
   guide?: { lesson: Lesson, index: number },
 ): StoryChapter {
   if (guide) {
-    if (guide.lesson === 'cycle') return storyChapters[3]
+    if (guide.lesson === 'cycle') return storyChapters[4]
     if (guide.lesson === 'gearbox') return storyChapters[6]
     if (guide.lesson === 'drive') {
       if (guide.index <= 1) return storyChapters[1]
       if (guide.index <= 3) return storyChapters[2]
-      if (guide.index === 4) return storyChapters[3]
-      if (guide.index <= 6) return storyChapters[4]
+      if (guide.index === 4) return storyChapters[4]
+      if (guide.index <= 6) return storyChapters[5]
       if (guide.index === 7) return storyChapters[1]
       if (guide.index <= 9) return storyChapters[6]
       return storyChapters[7]
     }
   }
-  if (options.mode === 'injection') return storyChapters[2]
-  if (options.mode === 'combustion') return storyChapters[3]
+  if (options.didactic) {
+    return options.oilHighlight ? storyChapters[5] : storyChapters[4]
+  }
+  if (options.mode === 'injection' || options.mode === 'combustion') return storyChapters[4]
   if (options.mode === 'flow') return storyChapters[5]
   if (options.vehicleScope) {
     switch (options.vehicleView) {
@@ -218,16 +259,18 @@ export function resolveStoryChapter(
         return storyChapters[2]
       case 'lubrication':
       case 'cooling':
-        return storyChapters[4]
       case 'exhaust':
         return storyChapters[5]
       case 'drivetrain':
         return storyChapters[6]
+      case 'exterior':
+      case 'washer':
+        return storyChapters[0]
       case 'overview':
-        return storyChapters[7]
+        return options.mode === 'xray' ? storyChapters[7] : storyChapters[0]
     }
   }
-  return options.oilHighlight ? storyChapters[4] : storyChapters[0]
+  return options.oilHighlight ? storyChapters[5] : storyChapters[3]
 }
 
 export function buildContextualStoryNote(params: {
@@ -240,39 +283,22 @@ export function buildContextualStoryNote(params: {
   activePart?: PartInfo
   guide?: { lesson: Lesson, index: number }
 }): string {
-  const { options, fuel, gear, on, paused, activePart, guide } = params
+  const { options, fuel, gear, on, paused, activePart } = params
   const fuelName = fuelLabels[fuel].toLowerCase()
-  const runningState = !on ? 'Com o motor desligado' : paused ? 'Com a simulação pausada' : 'Com o motor em giro'
+  const runningState = !on ? 'Motor desligado' : paused ? 'Simulação pausada' : 'Motor em giro'
 
-  if (guide) {
-    if (guide.lesson === 'cycle') {
-      return `Guia ativo no Cilindro ${options.cylinder} com ${fuelName}: acompanhe cada fase do ciclo Otto até avançar para a história completa do carro.`
-    }
-    if (guide.lesson === 'gearbox') {
-      return `Guia ativo na transmissão JH3: veja como as luvas sincronizadoras e a 3ª engrenagem da Ré transformam o torque da queima de ${fuelName} em rotação nos semieixos.`
-    }
-    return `Guia ativo pelo cofre e assoalho: siga a cadeia física desde a bateria 12 V e a queima de ${fuelName} até o movimento nas rodas.`
+  if (options.vehicleScope && options.vehicleView === 'drivetrain') {
+    const spec = gears[gear]
+    return `${runningState} (${fuelName}) · Câmbio em ${spec.label}: ${spec.summary}`
   }
-
-  if (options.vehicleScope) {
-    if (options.vehicleView === 'drivetrain') {
-      const spec = gears[gear]
-      return `${runningState} usando ${fuelName}, o câmbio JH3 está em ${spec.label}: ${spec.summary}`
-    }
-    if (options.vehicleView === 'fuel') {
-      return `${runningState}, o circuito de alimentação bombeia ${fuelName} do tanque traseiro de 50 L (bocal à esquerda) pela linha até a flauta e os 3 injetores.`
-    }
-    if (options.vehicleView === 'exhaust') {
-      return `${runningState}, os gases resultantes da queima de ${fuelName} saem do coletor integrado ao cabeçote, passam pelo catalisador e formam a fumaça na ponteira traseira.`
-    }
-    if (options.vehicleView === 'overview') {
-      return `${runningState} em visão completa do veículo: acompanhe o fluxo dourado de ${fuelName} vindo do tanque, o ar azul entrando à direita e a fumaça saindo pelo escapamento.`
-    }
+  if (options.vehicleScope && options.vehicleView === 'fuel') {
+    return `${runningState} · Gasolina fluindo do tanque de 50 L até a flauta dos 3 injetores.`
   }
-
+  if (options.stripHousing) {
+    return `${runningState} (${fuelName}) · Carcaças ocultas para destacar apenas as peças internas em movimento.`
+  }
   if (activePart) {
-    return `${runningState} (${fuelName} selecionado): em foco "${activePart.name}" — ${activePart.role}`
+    return `${runningState} (${fuelName}) · Em foco: ${activePart.name}.`
   }
-
-  return params.chapter.cue
+  return `${runningState} (${fuelName}).`
 }
