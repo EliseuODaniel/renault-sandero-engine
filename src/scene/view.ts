@@ -3,6 +3,8 @@ import type { PartKind } from '../engine/components/catalog'
 import type { VehicleView } from '../engine/components/vehicle-systems'
 import type { GearId } from '../engine/kinematics/transmission'
 import type { WasherCommand, WasherFault } from '../engine/kinematics/washer'
+import type { PaintId, WheelStyle } from '../engine/specifications/sandero-trim'
+import type { Fuel } from '../engine/telemetry/performance'
 export const modes = [
   { id: 'assembly', label: 'Montado', detail: 'Vista externa' },
   { id: 'cutaway', label: 'Corte técnico', detail: 'Seção longitudinal' },
@@ -14,9 +16,18 @@ export const modes = [
   { id: 'isolated', label: 'Isolar peça', detail: 'Inspeção individual' },
 ] as const
 export type Mode = typeof modes[number]['id']
-export type CameraView = 'studio' | 'front' | 'top' | 'timing' | 'exhaust' | 'fuel' | 'chamber' | 'vehicle'
+export type CameraView = 'studio' | 'front' | 'top' | 'timing' | 'exhaust' | 'fuel' | 'chamber' | 'vehicle' | 'cockpit'
 export type Navigation = 'walk' | 'orbit'
 export const defaultNavigation: Navigation = 'walk'
+
+export type CarLayerId = 'body' | 'interior' | 'engineBay' | 'wheels'
+export type CarLayers = Record<CarLayerId, boolean>
+export const defaultCarLayers: CarLayers = {
+  body: true,
+  interior: true,
+  engineBay: true,
+  wheels: true,
+}
 
 export type DriveFlowKind =
   | 'start-circuit'
@@ -79,6 +90,16 @@ export type GuideMotion = {
   steerDeg?: number
   suspensionBump?: boolean
   chassisTime?: number
+  paint?: PaintId
+  wheelStyle?: WheelStyle
+  headlights?: boolean
+  hazardLights?: boolean
+  wipersActive?: boolean
+  washerVisible?: boolean
+  engineOn?: boolean
+  liveRpm?: number
+  fuel?: Fuel
+  throttleDown?: boolean
 }
 
 export type SceneOptions = {
@@ -113,6 +134,12 @@ export type SceneOptions = {
   brakeAbs?: boolean
   steerDeg?: number
   suspensionBump?: boolean
+  layers?: CarLayers
+  paint?: PaintId
+  wheelStyle?: WheelStyle
+  headlights?: boolean
+  hazardLights?: boolean
+  wipersActive?: boolean
   guideVisual?: GuideVisual
 }
 

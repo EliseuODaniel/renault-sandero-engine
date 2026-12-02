@@ -13,6 +13,7 @@ const cameraVectors = {
   fuel: new T.Vector3(-.58, .48, .43),
   chamber: new T.Vector3(0, -.035, .80),
   vehicle: new T.Vector3(-.94, .91, .47),
+  cockpit: new T.Vector3(.08, .22, -.62),
 }
 
 export function makeCamera(canvas: HTMLCanvasElement) {
@@ -73,15 +74,29 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       controls.target.add(displacement)
       if (!free) controls.update()
     },
-    frame(view: CameraView, scale = 1, center = new T.Vector3(0, .102, 0)) {
+    frame(view: CameraView, scale = 1, center = new T.Vector3(0, .102, 0), immediate = false) {
       aim.copy(center)
       destination.copy(aim).addScaledVector(cameraVectors[view], scale * aspectScale(camera.aspect))
+      if (immediate) {
+        camera.position.copy(destination)
+        controls.target.copy(aim)
+        controls.update()
+        transitioning = false
+        return
+      }
       transitioning = true
     },
-    focusAt(center: readonly [number, number, number], dir: readonly [number, number, number], distance: number) {
+    focusAt(center: readonly [number, number, number], dir: readonly [number, number, number], distance: number, immediate = false) {
       aim.set(center[0], center[1], center[2])
       direction.set(dir[0], dir[1], dir[2]).normalize()
       destination.copy(aim).addScaledVector(direction, distance * aspectScale(camera.aspect))
+      if (immediate) {
+        camera.position.copy(destination)
+        controls.target.copy(aim)
+        controls.update()
+        transitioning = false
+        return
+      }
       transitioning = true
     },
     resize(aspect: number) {

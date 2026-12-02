@@ -464,17 +464,18 @@ function drivetrain(a: Assembly) {
   } })
   reverseIdler.add(idlerShaft, idlerCarrier)
 
-  // Connected Cabin Manual H-Gate Gear Shifter centered in the Sandero II console + Twin Selector/Engage Cables -> Top JH3 Trambulador!
-  const shifterBasePos = new T.Vector3(.02, .14, -.78)
+  // Connected Cabin Manual H-Gate Gear Shifter centered in the Sandero II console tunnel (exact real position!)
+  // + Twin Selector/Engage Cables -> Top JH3 Trambulador!
+  const shifterBasePos = new T.Vector3(-.021, .132, -.940)
   const towerPos = new T.Vector3(.404, .092, -.024)
   const leverPivot = new T.Group()
   leverPivot.position.copy(shifterBasePos)
   const towerRocker = new T.Group()
   towerRocker.position.copy(towerPos)
   const selectRodEnd = new T.Group()
-  selectRodEnd.position.set(shifterBasePos.x + .032, shifterBasePos.y - .022, shifterBasePos.z + .018)
+  selectRodEnd.position.set(shifterBasePos.x + .030, shifterBasePos.y - .022, shifterBasePos.z + .018)
   const engageRodEnd = new T.Group()
-  engageRodEnd.position.set(shifterBasePos.x - .010, shifterBasePos.y - .032, shifterBasePos.z + .035)
+  engageRodEnd.position.set(shifterBasePos.x - .010, shifterBasePos.y - .030, shifterBasePos.z + .032)
 
   const shifter = a.add('gearShifter', { ...vehicle, pose: (_part, _state, _timing, motion) => {
     const shift = resolveShift(motion)
@@ -486,17 +487,17 @@ function drivetrain(a: Assembly) {
     towerRocker.rotation.y = pose.lateral * .34
     towerRocker.rotation.z = -pose.foreAft * .26
     selectRodEnd.position.z = shifterBasePos.z + .018 + pose.lateral * .018
-    engageRodEnd.position.z = shifterBasePos.z + .035 - pose.foreAft * .022
+    engageRodEnd.position.z = shifterBasePos.z + .032 - pose.foreAft * .022
   } })
 
   // Cabin shifter console housing + brushed metal H-gate plate (visible 1-3-5 / N / 2-4-R channels!)
-  box(shifter, .118, .052, .128, m.plastic, shifterBasePos.x, shifterBasePos.y - .024, shifterBasePos.z, .012)
-  box(shifter, .092, .006, .102, m.milled, shifterBasePos.x, shifterBasePos.y + .004, shifterBasePos.z, .003)
+  box(shifter, .104, .044, .114, m.plastic, shifterBasePos.x, shifterBasePos.y - .020, shifterBasePos.z, .010)
+  box(shifter, .084, .006, .094, m.milled, shifterBasePos.x, shifterBasePos.y + .004, shifterBasePos.z, .003)
   // Dark carved H-gate slots on top of the brushed metal plate (3 longitudinal lanes + central neutral bridge).
-  for (const laneX of [-.024, 0, .024]) {
-    box(shifter, .007, .008, .072, m.rubber, shifterBasePos.x + laneX, shifterBasePos.y + .005, shifterBasePos.z, .001)
+  for (const laneX of [-.022, 0, .022]) {
+    box(shifter, .0065, .008, .066, m.rubber, shifterBasePos.x + laneX, shifterBasePos.y + .005, shifterBasePos.z, .001)
   }
-  box(shifter, .056, .008, .008, m.rubber, shifterBasePos.x, shifterBasePos.y + .005, shifterBasePos.z, .001)
+  box(shifter, .052, .008, .007, m.rubber, shifterBasePos.x, shifterBasePos.y + .005, shifterBasePos.z, .001)
   // Pivot ball + chrome shift shaft + sculpted Renault ergonomic black/silver shift knob!
   const pivotBall = new T.Mesh(new T.SphereGeometry(.016, 16, 14), m.forged)
   leverPivot.add(pivotBall)
@@ -527,19 +528,19 @@ function drivetrain(a: Assembly) {
   // Twin Bowden shift cables connecting cabin H-gate shifter -> firewall -> top gearbox trambulador!
   // Blue cable = lateral selection (1/2 vs 3/4 vs 5/R), Amber cable = longitudinal engagement (forward/back).
   tube(shifter, [
-    [shifterBasePos.x + .030, shifterBasePos.y - .022, shifterBasePos.z + .042],
-    [.110, .090, -.540],
-    [.230, .062, -.350],
-    [.330, .076, -.180],
+    [shifterBasePos.x + .026, shifterBasePos.y - .022, shifterBasePos.z + .040],
+    [.060, .092, -.700],
+    [.180, .068, -.420],
+    [.320, .076, -.190],
     [towerPos.x - .020, towerPos.y + .012, towerPos.z - .040],
-  ], .0052, forkMat, 36)
+  ], .0052, forkMat, 40)
   tube(shifter, [
-    [shifterBasePos.x - .012, shifterBasePos.y - .030, shifterBasePos.z + .046],
-    [.085, .078, -.520],
-    [.215, .054, -.330],
-    [.345, .078, -.155],
+    [shifterBasePos.x - .012, shifterBasePos.y - .028, shifterBasePos.z + .044],
+    [.036, .080, -.680],
+    [.170, .058, -.400],
+    [.335, .078, -.165],
     [towerPos.x + .024, towerPos.y + .014, towerPos.z],
-  ], .0052, brassMat, 36)
+  ], .0052, brassMat, 40)
   shifter.add(selectRodEnd, engageRodEnd)
 
   // Differential Crown Wheel & Planetary Carrier (Coroa e diferencial dianteiro).
@@ -701,39 +702,45 @@ export const washerFlowPaths = {
   ] as [number, number, number][],
   frontMain: [
     [-.348, .156, -.396],
-    [-.330, .185, -.360],
-    [-.255, .320, -.375],
-    [-.120, .395, -.410],
+    [-.335, .240, -.360],
+    [-.270, .440, -.320],
+    [-.140, .615, -.285],
   ] as [number, number, number][],
   frontLeftBranch: [
-    [-.120, .395, -.410],
-    [-.210, .420, -.435],
-    [-.235, .432, -.445],
+    [-.140, .615, -.285],
+    [-.205, .636, -.285],
+    [-.240, .650, -.285],
   ] as [number, number, number][],
   frontRightBranch: [
-    [-.120, .395, -.410],
-    [.080, .420, -.435],
-    [.235, .432, -.445],
+    [-.140, .615, -.285],
+    [.060, .634, -.285],
+    [.240, .650, -.285],
   ] as [number, number, number][],
+  // Trajeto real no Sandero 2018: bomba (-X) -> parede corta-fogo -> soleira direita (fora dos bancos!)
+  // -> coluna C direita -> coifa da dobradiça do teto -> bico esguicho no topo da tampa traseira.
   rearLine: [
     [-.348, .156, -.444],
-    [-.410, .170, -.520],
-    [-.435, .210, -.860],
-    [-.390, .270, -1.320],
-    [-.180, .385, -1.620],
-    [0, .445, -1.720],
+    [-.520, .140, -.500],
+    [-.655, -.045, -.640],
+    [-.655, -.055, -1.550],
+    [-.645, -.020, -2.420],
+    [-.610, .420, -2.620],
+    [-.520, .960, -2.720],
+    [-.260, 1.095, -2.785],
+    [-.008, 1.095, -2.845],
+    [-.008, 1.082, -2.921],
   ] as [number, number, number][],
   frontNozzles: [
-    [-.235, .436, -.448],
-    [.235, .436, -.448],
+    [-.240, .652, -.285],
+    [.240, .652, -.285],
   ] as [number, number, number][],
-  rearNozzle: [0, .448, -1.725] as [number, number, number],
+  rearNozzle: [-.008, 1.082, -2.921] as [number, number, number],
   faultAnchors: {
     fuse: [.520, .295, -.610] as [number, number, number],
     connector: [-.348, .296, -.420] as [number, number, number],
     motor: [-.348, .228, -.420] as [number, number, number],
     diverter: [-.348, .156, -.420] as [number, number, number],
-    nozzles: [0, .438, -.448] as [number, number, number],
+    nozzles: [-.008, .662, -.288] as [number, number, number],
   },
 }
 
@@ -828,28 +835,42 @@ function washer(a: Assembly) {
   tube(fuseBox, washerFlowPaths.batteryToFuse, .0045, m.seal, 28)
   tube(fuseBox, washerFlowPaths.fuseToPump, .0045, m.rubber, 36)
 
-  // 4. Washer fluid hoses (front twin-branch + T-splitter + rear window hose).
+  // 4. Washer fluid hoses (front twin-branch + T-splitter + rear window hose along right sill & C-pillar).
   const lines = a.add('washerLines', vehicle)
-  tube(lines, washerFlowPaths.frontMain, .0045, m.rubber, 24)
+  tube(lines, washerFlowPaths.frontMain, .0045, m.rubber, 28)
   tube(lines, washerFlowPaths.frontLeftBranch, .0038, m.rubber, 16)
   tube(lines, washerFlowPaths.frontRightBranch, .0038, m.rubber, 16)
-  tube(lines, washerFlowPaths.rearLine, .0042, m.rubber, 40)
+  tube(lines, washerFlowPaths.rearLine, .0042, m.rubber, 72)
   // T-splitter / check valve at the front cowl junction.
-  box(lines, .022, .012, .012, whiteSpigot, -.120, .395, -.410, .003)
+  box(lines, .022, .012, .012, whiteSpigot, -.140, .615, -.285, .003)
 
-  // 5. Front cowl/hood spray nozzles + translucent windshield reference glass + rear nozzle.
-  const nozzles = a.add('washerNozzles', vehicle)
+  // 5. Front cowl/hood spray nozzles + rear upper hatch nozzle + translucent reference glass (only in Washer view!).
+  const windshieldRef = new T.Mesh(new T.PlaneGeometry(1.12, .66), glassPane)
+  windshieldRef.position.set(-.008, .810, -.660)
+  windshieldRef.rotation.x = -1.03
+  windshieldRef.visible = false
+
+  const rearGlassRef = new T.Mesh(new T.PlaneGeometry(.96, .35), glassPane)
+  rearGlassRef.position.set(-.008, .905, -3.068)
+  rearGlassRef.rotation.x = .78
+  rearGlassRef.visible = false
+
+  const nozzles = a.add('washerNozzles', {
+    ...vehicle,
+    pose: (_object, _state, _timing, motion) => {
+      const showRefGlass = Boolean(motion?.washerVisible)
+      windshieldRef.visible = showRefGlass
+      rearGlassRef.visible = showRefGlass
+    },
+  })
   for (const [nx, ny, nz] of washerFlowPaths.frontNozzles) {
-    box(nozzles, .022, .014, .026, m.plastic, nx, ny, nz, .004)
+    box(nozzles, .022, .012, .026, m.plastic, nx, ny, nz, .004)
     cylinder(nozzles, .003, .008, m.copper, nx, ny + .005, nz - .009, 'z')
   }
   const [rx, ry, rz] = washerFlowPaths.rearNozzle
-  box(nozzles, .024, .014, .022, m.plastic, rx, ry, rz, .004)
-  // Subtle translucent windshield glass pane so users see the 3D water jets land on the glass!
-  const windshield = new T.Mesh(new T.PlaneGeometry(.92, .44), glassPane)
-  windshield.position.set(0, .58, -.68)
-  windshield.rotation.x = -Math.PI * .31
-  nozzles.add(windshield)
+  box(nozzles, .022, .014, .024, m.plastic, rx, ry, rz, .004)
+  cylinder(nozzles, .003, .009, m.copper, rx, ry - .004, rz - .010, 'z')
+  nozzles.add(windshieldRef, rearGlassRef)
 }
 
 export function buildVehicle(assembly: Assembly) {

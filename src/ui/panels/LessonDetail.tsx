@@ -18,7 +18,7 @@ export function LessonDetail({ kind, family, cylinder, angle, disengaged, progre
     const spec = gears[gear]
     if (gear === 'R') {
       const idlerAngle = -angle * (11 / 19)
-      const outAngle = angle / 3.55
+      const outAngle = angle / Math.abs(spec.ratio)
       return <figure><svg viewBox="0 0 345 96" aria-label="Comparação de sentido: 3 engrenagens na marcha à ré">
         <text x="4" y="13">Ré · 3 engrenagens (2 inversões = rodas para trás)</text>
         <RotationMark x={46} y={54} angle={angle} radius={16}/>

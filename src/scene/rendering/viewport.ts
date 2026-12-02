@@ -27,7 +27,7 @@ import { createWasherFlows } from '../effects/washer-flows'
 import { createLubrication } from '../effects/lubrication'
 import { createGases } from '../effects/gases'
 import { makeCamera } from '../camera/orbit'
-import { showsOil, defaultNavigation, type GuideMotion, type Navigation, type SceneOptions } from '../view'
+import { showsOil, defaultNavigation, defaultCarLayers, type GuideMotion, type Navigation, type SceneOptions } from '../view'
 
 type Frame = { state: EngineState, timing: Timing, options: SceneOptions, motion?: GuideMotion }
 type Callbacks = {
@@ -54,6 +54,15 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const caption = document.createElement('span')
   marker.append(caption)
   labelLayer.append(marker)
+  const hoverTip = document.createElement('div')
+  hoverTip.className = 'hover-tooltip'
+  hoverTip.hidden = true
+  const hoverTitle = document.createElement('strong')
+  const hoverRole = document.createElement('span')
+  const hoverHint = document.createElement('small')
+  hoverHint.textContent = 'Clique para inspecionar · 2× focar'
+  hoverTip.append(hoverTitle, hoverRole, hoverHint)
+  labelLayer.append(hoverTip)
   const anchor = new T.Vector3()
   const canvas = renderer.domElement
   canvas.tabIndex = 0
@@ -221,10 +230,14 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     if (hovered) needsRender = true
     hovered = undefined
     outline.visible = false
+    hoverTip.hidden = true
     canvas.style.cursor = ''
   }
   function pointerMove(event: PointerEvent) {
-    if (pointerDown && Math.hypot(event.clientX - pointerDown[0], event.clientY - pointerDown[1]) > 5) dragging = true
+    if (pointerDown && Math.hypot(event.clientX - pointerDown[0], event.clientY - pointerDown[1]) > 5) {
+      dragging = true
+      hoverTip.hidden = true
+    }
     if (event.pointerType !== 'mouse' || dragging || event.buttons) return
     const mesh = pick(event)
     if (!mesh) { clearHover(); return }
@@ -235,6 +248,24 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     outline.material.clippingPlanes = (mesh.material as T.Material).clippingPlanes
     outline.visible = !('isInstancedMesh' in mesh)
     canvas.style.cursor = 'pointer'
+    const part = mesh.userData.owner as Part | undefined
+    if (part) {
+      const rect = canvas.getBoundingClientRect()
+      const px = event.clientX - rect.left
+      const py = event.clientY - rect.top
+      hoverTitle.textContent = part.info.name
+      const shortRole = part.info.role.length > 88 ? `${part.info.role.slice(0, 85).trimEnd()}…` : part.info.role
+      hoverRole.textContent = shortRole
+      hoverTip.hidden = false
+      const flipX = px > rect.width * 0.64
+      const flipY = py > rect.height * 0.72
+      hoverTip.style.left = `${Math.round(px)}px`
+      hoverTip.style.top = `${Math.round(py)}px`
+      hoverTip.dataset.alignX = flipX ? 'left' : 'right'
+      hoverTip.dataset.alignY = flipY ? 'top' : 'bottom'
+    } else {
+      hoverTip.hidden = true
+    }
   }
   function start(event: PointerEvent) {
     if (event.button !== 0 || !event.isPrimary) return
@@ -337,20 +368,25 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     const guideFocus = guide ? new Set<PartKind>(guide.focusParts) : undefined
     const guideReveal = guide?.revealParts ? new Set<PartKind>(guide.revealParts) : undefined
     const guideTransition = guide?.transitionParts ? new Set<PartKind>(guide.transitionParts) : undefined
+    const layers = options.layers ?? defaultCarLayers
     for (const part of engine.parts) {
       const { root, section, exterior, info } = part
       const isolated = options.mode === 'isolated' && options.selected === info.id
-      const isBodyOnly = info.kind === 'carBody' || info.kind === 'carEngineBay' || info.kind === 'carInterior'
-      if (isBodyOnly && !(vehicle && options.vehicleView === 'exterior') && !isolated) {
+      const inExterior = vehicle && options.vehicleView === 'exterior'
+      if (info.kind === 'carBody' && !isolated && (!inExterior || (!guide && !layers.body))) {
         root.visible = false
         continue
       }
-      // Keep cabin interior visible in Montado / Explodida, and hide in Corte técnico / Raio X so internal mechanics stay clean!
-      if (info.kind === 'carInterior' && !isolated && (options.mode === 'cutaway' || options.mode === 'xray')) {
+      if (info.kind === 'carEngineBay' && !isolated && (!inExterior || (!guide && !layers.engineBay))) {
         root.visible = false
         continue
       }
-      if (info.kind === 'carWheels' && !(vehicle && (options.vehicleView === 'exterior' || options.vehicleView === 'chassis')) && !isolated) {
+      // Keep cabin interior visible in Montado / Explodida (when layer active), and hide in Corte técnico / Raio X with full body so internal mechanics stay clean.
+      if (info.kind === 'carInterior' && !isolated && (!inExterior || (!guide && !layers.interior) || (layers.body && (options.mode === 'cutaway' || options.mode === 'xray')))) {
+        root.visible = false
+        continue
+      }
+      if (info.kind === 'carWheels' && !isolated && (!(vehicle && (options.vehicleView === 'exterior' || options.vehicleView === 'chassis')) || (!guide && !layers.wheels))) {
         root.visible = false
         continue
       }
@@ -534,8 +570,17 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       || previous.hoodOpen !== options.hoodOpen || previous.doorsOpen !== options.doorsOpen || previous.bootOpen !== options.bootOpen
       || previous.brakeLevel !== options.brakeLevel || previous.brakeAbs !== options.brakeAbs
       || previous.steerDeg !== options.steerDeg || previous.suspensionBump !== options.suspensionBump
+      || previous.layers !== options.layers
+      || previous.paint !== options.paint || previous.wheelStyle !== options.wheelStyle
+      || previous.headlights !== options.headlights || previous.hazardLights !== options.hazardLights
+      || previous.wipersActive !== options.wipersActive
       || previous.guideVisual?.stepIndex !== options.guideVisual?.stepIndex
       || !!previous.guideVisual !== !!options.guideVisual
+    if (previous != null && previous.paint !== options.paint) {
+      // Refresh cached cloned variants (e.g. cutaway / xray) so dynamic paint color propagates immediately
+      for (const variant of variants.values()) variant.dispose()
+      variants.clear()
+    }
     if (previous != null && (previous.hoodOpen !== options.hoodOpen || previous.doorsOpen !== options.doorsOpen || previous.bootOpen !== options.bootOpen)) {
       hingeAnimUntil = now + 1150
     }
@@ -544,7 +589,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     const washerAnimating = washerVisible && ((options.washerCommand ?? 'front') !== 'off' || Boolean(options.washerFault && options.washerFault !== 'none'))
     const hingeAnimating = now < hingeAnimUntil
     const brakesAnimating = Boolean(options.vehicleScope && options.vehicleView === 'brakes' && !options.guideVisual && (options.brakeLevel ?? 0) > 0.02)
-    const chassisAnimating = Boolean(options.vehicleScope && (options.vehicleView === 'chassis' || options.vehicleView === 'exterior') && !options.guideVisual && (Boolean(options.suspensionBump) || (options.vehicleView === 'chassis' && options.systemFlows !== false)))
+    const exteriorLiveAnimating = Boolean(options.vehicleScope && options.vehicleView === 'exterior' && (options.hazardLights || options.wipersActive))
+    const chassisAnimating = Boolean(options.vehicleScope && (options.vehicleView === 'chassis' || options.vehicleView === 'exterior') && !options.guideVisual && (Boolean(options.suspensionBump) || exteriorLiveAnimating || (options.vehicleView === 'chassis' && options.systemFlows !== false)))
     const effectiveMotion: GuideMotion = {
       ...currentMotion,
       ...(washerVisible ? {
@@ -552,6 +598,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         washerFault: options.washerFault ?? 'none',
         washerPhase: state.angle + (now / 1000) * 140,
       } : {}),
+      washerVisible,
       hoodOpen: options.hoodOpen,
       doorsOpen: options.doorsOpen,
       bootOpen: options.bootOpen,
@@ -559,6 +606,11 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       brakeAbs: options.brakeAbs,
       steerDeg: options.steerDeg,
       suspensionBump: options.suspensionBump,
+      paint: options.paint,
+      wheelStyle: options.wheelStyle,
+      headlights: options.headlights,
+      hazardLights: options.hazardLights,
+      wipersActive: options.wipersActive,
       chassisTime: now / 1000,
     }
     const poseChanged = changed || washerAnimating || hingeAnimating || brakesAnimating || chassisAnimating || previousAngle !== state.angle || previousTiming !== timing
@@ -596,31 +648,34 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       || (mode === 'flow' && (previous.camera !== options.camera || previous.cylinder !== options.cylinder))
       || ((mode === 'combustion' || mode === 'injection') && previous.cylinder !== options.cylinder)) {
       controls.maxDistance = options.vehicleScope || mode === 'isolated' ? 13 : 2.8
+      const initialFrame = previous == null
       const userChangedPreset = previous != null && previous.camera !== options.camera
         && previous.guideVisual?.stepIndex === options.guideVisual?.stepIndex
         && previous.didactic === options.didactic
-      if (options.guideVisual && !userChangedPreset) {
+      if (options.camera === 'cockpit') {
+        rig.focusAt([.13, .45, -.76], [.14, .42, -.90], .92, initialFrame)
+      } else if (options.guideVisual && !userChangedPreset) {
         const { target, direction, distance } = options.guideVisual.cameraFocus
-        rig.focusAt(target, direction, distance)
+        rig.focusAt(target, direction, distance, initialFrame)
       } else if (options.didactic && !userChangedPreset) {
-        rig.focusAt([cylinderX(options.cylinder), .105, .004], [-.44, .10, .89], .60)
+        rig.focusAt([cylinderX(options.cylinder), .105, .004], [-.44, .10, .89], .60, initialFrame)
       } else if (mode === 'isolated' && index.has(options.selected)) {
         bounds.setFromObject(index.get(options.selected)!.root)
         if (!bounds.isEmpty()) rig.focus(bounds, options.camera)
       } else if (mode === 'injection') {
-        rig.frame(options.camera, .51, new T.Vector3(cylinderX(options.cylinder), .217, .084))
+        rig.frame(options.camera, .51, new T.Vector3(cylinderX(options.cylinder), .217, .084), initialFrame)
       } else if (mode === 'combustion' || mode === 'flow' && !options.vehicleScope) {
-        rig.frame(options.camera, .40, new T.Vector3(cylinderX(options.cylinder), deck - .014, .002))
+        rig.frame(options.camera, .40, new T.Vector3(cylinderX(options.cylinder), deck - .014, .002), initialFrame)
       } else if (options.vehicleScope && options.vehicleView === 'drivetrain' && !userChangedPreset) {
-        rig.focusAt([.22, .08, -.34], [.58, .32, .75], camera.aspect >= 1.4 ? 1.52 : 2.02)
+        rig.focusAt([.22, .08, -.34], [.58, .32, .75], camera.aspect >= 1.4 ? 1.52 : 2.02, initialFrame)
       } else if (options.vehicleScope && options.vehicleView === 'exterior' && !userChangedPreset) {
-        rig.focusAt([0, .30, -1.36], [.68, .26, .69], camera.aspect >= 1.4 ? 5.55 : 7.2)
+        rig.focusAt([0, .30, -1.36], [.68, .26, .69], camera.aspect >= 1.4 ? 5.55 : 7.2, initialFrame)
       } else if (options.vehicleScope && options.vehicleView === 'washer' && !userChangedPreset) {
-        rig.focusAt([-.02, .25, -.46], [.26, .46, .85], camera.aspect >= 1.4 ? 1.72 : 2.30)
+        rig.focusAt([-.02, .25, -.46], [.26, .46, .85], camera.aspect >= 1.4 ? 1.72 : 2.30, initialFrame)
       } else if (options.vehicleScope && options.vehicleView === 'brakes' && !userChangedPreset) {
-        rig.focusAt([.15, .04, -1.15], [.72, .42, .56], camera.aspect >= 1.4 ? 4.20 : 5.60)
+        rig.focusAt([.15, .04, -1.15], [.72, .42, .56], camera.aspect >= 1.4 ? 4.20 : 5.60, initialFrame)
       } else if (options.vehicleScope && options.vehicleView === 'chassis' && !userChangedPreset) {
-        rig.focusAt([0, .06, -1.15], [.66, .34, .67], camera.aspect >= 1.4 ? 4.35 : 5.80)
+        rig.focusAt([0, .06, -1.15], [.66, .34, .67], camera.aspect >= 1.4 ? 4.35 : 5.80, initialFrame)
       } else if (options.vehicleScope) {
         bounds.makeEmpty()
         const focus = systemParts(options.vehicleView)
@@ -633,7 +688,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         if (!bounds.isEmpty()) rig.focus(bounds, options.camera, camera.aspect >= 1.4 ? 2.65 : 3.7)
       } else {
         const separated = mode === 'exploded'
-        rig.frame(options.camera, separated ? 1.77 : 1.16, new T.Vector3(0, separated ? .146 : .122, 0))
+        rig.frame(options.camera, separated ? 1.77 : 1.16, new T.Vector3(0, separated ? .146 : .122, 0), initialFrame)
       }
     }
     needsRender ||= needsShadow || washerAnimating || hingeAnimating || brakesAnimating || chassisAnimating || previous !== options || currentMotion.entering
@@ -682,12 +737,57 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     fuel.update(state, timing, options, ratio)
     camera.updateMatrixWorld()
     if (hovered && outline.visible) outline.matrix.copy(hovered.matrixWorld)
+    const candidates: { element: HTMLButtonElement, x: number, y: number, z: number, selected: boolean, w: number, h: number }[] = []
     for (const { part, element } of labels) {
-      element.hidden = !options.labels || !part.root.visible || (mode === 'assembly' && !part.exterior)
-      if (element.hidden) continue
+      const eligible = options.labels && part.root.visible && !(mode === 'assembly' && !part.exterior)
+      if (!eligible) {
+        element.hidden = true
+        continue
+      }
       bounds.setFromObject(part.root).getCenter(labelPoint).project(camera)
-      element.hidden = labelPoint.z > 1 || Math.abs(labelPoint.x) > .9 || Math.abs(labelPoint.y) > .92
-      element.style.transform = `translate(${(labelPoint.x + 1) * width / 2}px, ${(1 - labelPoint.y) * height / 2}px) translate(-50%, -50%)`
+      const isSelected = part.info.id === options.selected
+      element.classList.toggle('is-selected', isSelected)
+      if (labelPoint.z > 1 || Math.abs(labelPoint.x) > .88 || Math.abs(labelPoint.y) > .86) {
+        element.hidden = true
+        continue
+      }
+      const sx = (labelPoint.x + 1) * width / 2
+      const sy = (1 - labelPoint.y) * height / 2
+      // Avoid top/bottom HUD chrome strips so 3D annotations stay crisp over the model.
+      if (sy < 54 || sy > height - 64) {
+        element.hidden = true
+        continue
+      }
+      const approxW = Math.min(210, Math.max(66, (element.textContent?.length ?? 8) * 6.8 + 18))
+      candidates.push({ element, x: sx, y: sy, z: labelPoint.z, selected: isSelected, w: approxW, h: 26 })
+    }
+    candidates.sort((a, b) => (a.selected !== b.selected ? (a.selected ? -1 : 1) : a.z - b.z))
+    const placed: [number, number, number, number][] = []
+    const pad = 6
+    for (const item of candidates) {
+      const halfW = item.w / 2 + pad
+      const halfH = item.h / 2 + pad
+      let x = item.x
+      let y = item.y
+      let collides = placed.some(([x1, y1, x2, y2]) => x + halfW > x1 && x - halfW < x2 && y + halfH > y1 && y - halfH < y2)
+      if (collides) {
+        for (const dy of [-28, 28]) {
+          const ny = y + dy
+          if (ny < 56 || ny > height - 66) continue
+          if (!placed.some(([x1, y1, x2, y2]) => x + halfW > x1 && x - halfW < x2 && ny + halfH > y1 && ny - halfH < y2)) {
+            y = ny
+            collides = false
+            break
+          }
+        }
+      }
+      if (collides && !item.selected) {
+        item.element.hidden = true
+        continue
+      }
+      item.element.hidden = false
+      item.element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`
+      placed.push([x - halfW, y - halfH, x + halfW, y + halfH])
     }
     if (quality === 'high' && pipeline) pipeline.composer.render()
     else renderer.render(scene, camera)
@@ -715,6 +815,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     canvas.removeEventListener('webglcontextlost', contextLost)
     canvas.removeEventListener('webglcontextrestored', restored)
     marker.remove()
+    hoverTip.remove()
     for (const label of labels) label.element.remove()
     const geometries = new Set<T.BufferGeometry>([emptyOutline])
     const materials = new Set<T.Material>([...originals.values(), ...variants.values()])

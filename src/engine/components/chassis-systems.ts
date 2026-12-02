@@ -4,6 +4,7 @@ import { brakeKinematics, steeringKinematics, suspensionKinematics } from '../ki
 import { gearboxKinematics, type GearId } from '../kinematics/transmission'
 import type { GuideMotion } from '../../scene/view'
 import type { Assembly } from './assembly'
+import { buildRenaultDiamond } from './sandero-body'
 
 const vehicle = { section: 'vehicle', exterior: true } as const
 
@@ -106,21 +107,37 @@ export function buildChassisSystems(
   const drumShellMat = new T.MeshStandardMaterial({ color: 0x454d58, roughness: .54, metalness: .62, transparent: true, opacity: .82 })
 
   // =========================================================================
-  // 1. BRAKING SYSTEM (FREIOS · SERVO-FREIO · ABS/EBD · DISCO + TAMBOR)
+  // 1. BRAKING SYSTEM & 3-PEDAL CABIN BOX (EMBREAGEM · FREIO · ACELERADOR + ABS/EBD)
   // =========================================================================
   const pedalPivot = new T.Group()
-  pedalPivot.position.set(.34, .34, -.58)
+  pedalPivot.position.set(.333, .34, -.58)
+  const clutchPedalPivot = new T.Group()
+  clutchPedalPivot.position.set(.428, .34, -.58)
+  const gasPedalPivot = new T.Group()
+  gasPedalPivot.position.set(.238, .33, -.575)
+
   const brakeBooster = assembly.add('brakeBooster', {
     ...vehicle,
-    pose: (_obj, _state, _timing, motion) => {
+    pose: (_obj, state, _timing, motion) => {
       const b = brakeKinematics(motion?.brakeLevel ?? 0, motion?.brakeAbs ?? true, motion?.chassisTime ?? 0)
+      const kin = gearboxKinematics(state.angle, resolveShift(motion))
+      const rpmRatio = Math.max(0, Math.min(1, ((motion?.liveRpm ?? 0) - 950) / 5500))
+      const gasRatio = motion?.throttleDown ? 0.95 : rpmRatio * 0.65
       pedalPivot.rotation.x = -b.pedalAngleRad
+      clutchPedalPivot.rotation.x = -kin.clutchOpen * 0.42
+      gasPedalPivot.rotation.x = -gasRatio * 0.36
     },
   })
-  // Cabin brake pedal arm & textured rubber pad
+  // Pedal do freio (centro)
   box(pedalPivot, .016, .20, .018, m.iron, 0, -.10, 0, .003)
   box(pedalPivot, .064, .052, .014, m.rubber, 0, -.20, .012, .004)
-  brakeBooster.add(pedalPivot)
+  // Pedal da embreagem (esquerda +X, reage às trocas de marcha do câmbio JH3!)
+  box(clutchPedalPivot, .014, .20, .016, m.iron, 0, -.10, 0, .003)
+  box(clutchPedalPivot, .058, .052, .014, m.rubber, 0, -.20, .012, .004)
+  // Pedal do acelerador eletrônico (direita, reage ao pedal Acelerar / RPM!)
+  box(gasPedalPivot, .012, .19, .014, m.iron, 0, -.095, 0, .003)
+  box(gasPedalPivot, .042, .086, .012, m.rubber, 0, -.19, .012, .004)
+  brakeBooster.add(pedalPivot, clutchPedalPivot, gasPedalPivot)
   // Pushrod through firewall into vacuum servo-freio drum
   cylinder(brakeBooster, .007, .22, m.polish, .34, .26, -.46, 'z', 14)
   cylinder(brakeBooster, .105, .072, damperMat, .34, .26, -.35, 'z', 32)
@@ -332,10 +349,10 @@ export function buildChassisSystems(
   // =========================================================================
   // 3. ELECTRO-HYDRAULIC STEERING SYSTEM (VOLANTE · COLUNA · CRUZETA · CREMALHEIRA · ELETROBOMBA)
   // =========================================================================
-  // Exact 3-point kinematic chain:
-  //   Steering wheel hub (.36, .58, -.82) -> Firewall U-joint (.36, .24, -.40) -> Pinion rotary valve (.24, -.04, -.265)
-  const pWheel = new T.Vector3(.36, .58, -.82)
-  const pUJoint = new T.Vector3(.36, .24, -.40)
+  // Exact 3-point kinematic chain aligned to the real Sandero steering column centerline (X = 0.333):
+  //   Steering wheel hub (.333, .580, -.918) -> Firewall U-joint (.333, .24, -.40) -> Pinion rotary valve (.24, -.04, -.265)
+  const pWheel = new T.Vector3(.333, .580, -.918)
+  const pUJoint = new T.Vector3(.333, .24, -.40)
   const pPinion = new T.Vector3(.24, -.04, -.265)
 
   function makeAlignedShaft(from: T.Vector3, to: T.Vector3, radius: number, shaftMat: T.Material, stripeMat: T.Material) {
@@ -355,11 +372,12 @@ export function buildChassisSystems(
   }
 
   // Align the steering wheel's local -Z axis directly along the upper column vector (pWheel -> pUJoint)
-  // so the wheel sits perpendicular to the column and spins purely around its own tilted centerline!
+  // while keeping local +Y upright (lookAt preserves world up, preventing the 180° X-flip of setFromUnitVectors!).
   const upperDir = pUJoint.clone().sub(pWheel).normalize()
   const steerWheelMount = new T.Group()
   steerWheelMount.position.copy(pWheel)
-  steerWheelMount.quaternion.setFromUnitVectors(new T.Vector3(0, 0, -1), upperDir)
+  steerWheelMount.up.set(0, 1, 0)
+  steerWheelMount.lookAt(pUJoint)
   const steerWheelSpin = new T.Group()
   steerWheelMount.add(steerWheelSpin)
 
@@ -433,6 +451,7 @@ export function buildChassisSystems(
       const st = steeringKinematics(motion?.steerDeg ?? 0)
       const susp = suspensionKinematics(Boolean(motion?.suspensionBump), motion?.chassisTime ?? 0)
       // All 4 rotating elements spin cleanly around their OWN true centerlines (zero wobble/detachment!)
+      // lookAt(pUJoint) points local +Z forward and -Z toward the driver; negative rotZ turns top (+Y) to driver-left (+X).
       steerWheelSpin.rotation.z = -st.steeringWheelRad
       upperShaft.spin.rotation.y = st.steeringWheelRad
       uJointSpin.rotation.y = st.steeringWheelRad
@@ -442,15 +461,35 @@ export function buildChassisSystems(
       orientTieRod(tieRodRight, -1, st.rackShiftX, st.rightWheelRad, susp.frontCompressionM)
     },
   })
-  // 3-spoke Renault steering wheel centered at pWheel, facing the driver
-  const rim = new T.Mesh(new T.TorusGeometry(.168, .016, 14, 36), m.rubber)
+  // Volante multifuncional 4 raios Renault Sandero 2017/2018 (face voltada ao motorista em -Z local após lookAt(pUJoint))
+  const rim = new T.Mesh(new T.TorusGeometry(.172, .0165, 16, 40), m.rubber)
   steerWheelSpin.add(rim)
-  cylinder(steerWheelSpin, .052, .032, m.plastic, 0, 0, .005, 'z', 20)
-  box(steerWheelSpin, .31, .026, .016, m.plastic, 0, -.01, .002, .005)
-  box(steerWheelSpin, .034, .16, .016, m.plastic, 0, -.085, .002, .005)
-  box(steerWheelSpin, .016, .036, .018, m.milled, 0, .005, .016, .002) // Renault center diamond cue
-  // Top 12-o'clock yellow alignment marker on the rim so wheel rotation is immediately readable!
-  box(steerWheelSpin, .018, .026, .034, springFrontMat, 0, .168, 0, .003)
+  // Miolo central do airbag + anel acetinado
+  cylinder(steerWheelSpin, .058, .034, m.plastic, 0, -.004, -.004, 'z', 24)
+  const hornRing = new T.Mesh(new T.TorusGeometry(.048, .003, 10, 24), m.polish)
+  hornRing.position.set(0, -.004, -.021)
+  steerWheelSpin.add(hornRing)
+  // 2 raios horizontais superiores com comandos integrados (piloto/limitador à esquerda, áudio à direita)
+  box(steerWheelSpin, .324, .028, .016, m.plastic, 0, .004, -.001, .005)
+  box(steerWheelSpin, .042, .020, .009, m.milled, .088, .006, -.012, .002)
+  box(steerWheelSpin, .042, .020, .009, m.milled, -.088, .006, -.012, .002)
+  // 2 raios inferiores em V (4 raios 2017/2018) com aplique cromo-acetinado em U na base (6h)
+  const spokeBL = new T.Mesh(new T.BoxGeometry(.024, .128, .015), m.plastic)
+  spokeBL.position.set(.043, -.090, -.001)
+  spokeBL.rotation.z = 0.24
+  const spokeBR = new T.Mesh(new T.BoxGeometry(.024, .128, .015), m.plastic)
+  spokeBR.position.set(-.043, -.090, -.001)
+  spokeBR.rotation.z = -0.24
+  const satinU = new T.Mesh(new T.TorusGeometry(.052, .0065, 10, 20, Math.PI), m.polish)
+  satinU.position.set(0, -.078, -.010)
+  satinU.rotation.z = Math.PI
+  steerWheelSpin.add(spokeBL, spokeBR, satinU)
+  // Losango Renault cromado 3D real no centro do volante (voltado ao motorista em -Z local)
+  const wheelDiamond = buildRenaultDiamond(0.044, 0.008, m.polish)
+  wheelDiamond.position.set(0, -.004, -.024)
+  steerWheelSpin.add(wheelDiamond)
+  // Marcação sutil 12h no topo do aro para leitura clara do esterçamento
+  box(steerWheelSpin, .014, .024, .034, springFrontMat, 0, .172, 0, .003)
   steeringSystem.add(steerWheelMount, jacketMount, upperShaft.mount, uJointMount, lowerShaft.mount)
 
   // Rack-and-pinion housing (Caixa de direção) mounted across the subframe

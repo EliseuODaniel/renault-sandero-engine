@@ -87,7 +87,7 @@ export function createWasherFlows(scene: T.Scene) {
   const frontMainTrack = buildTrack(washerFlowPaths.frontMain, 0x3ec8ff, .0085, 2)
   const frontLeftTrack = buildTrack(washerFlowPaths.frontLeftBranch, 0x3ec8ff, .0075, 1)
   const frontRightTrack = buildTrack(washerFlowPaths.frontRightBranch, 0x3ec8ff, .0075, 2)
-  const rearTrack = buildTrack(washerFlowPaths.rearLine, 0x3ec8ff, .0085, 4)
+  const rearTrack = buildTrack(washerFlowPaths.rearLine, 0x3ec8ff, .0085, 7)
 
   // Fan-shaped 3D water spray jets arcing from both front nozzles onto the windshield + rear nozzle!
   const sprayCount = 120
@@ -126,7 +126,7 @@ export function createWasherFlows(scene: T.Scene) {
   group.add(sprayPoints)
   const spraySeeds = Array.from({ length: sprayCount }, (_, i) => [hash(i * 3 + 1), hash(i * 3 + 2), hash(i * 3 + 3)])
 
-  // Translucent volumetric fan cones for both front windshield jets.
+  // Translucent volumetric fan cones for both front windshield jets + rear window jet.
   const fanMat = new T.MeshBasicMaterial({
     color: 0x7de4ff,
     transparent: true,
@@ -135,14 +135,21 @@ export function createWasherFlows(scene: T.Scene) {
     depthWrite: false,
   })
   const frontFans = washerFlowPaths.frontNozzles.map(([nx, ny, nz]) => {
-    const mesh = new T.Mesh(new T.ConeGeometry(.075, .28, 18, 1, true), fanMat)
-    mesh.position.set(nx, ny + .095, nz - .12)
-    mesh.rotation.x = Math.PI * .72
+    const mesh = new T.Mesh(new T.ConeGeometry(.095, .42, 18, 1, true), fanMat)
+    mesh.position.set(nx, ny + .115, nz - .185)
+    mesh.rotation.x = Math.PI * .68
     mesh.scale.set(1.5, 1, .35)
     mesh.renderOrder = 15
     group.add(mesh)
     return mesh
   })
+  const [rx0, ry0, rz0] = washerFlowPaths.rearNozzle
+  const rearFan = new T.Mesh(new T.ConeGeometry(.075, .34, 18, 1, true), fanMat)
+  rearFan.position.set(rx0, ry0 - .125, rz0 - .120)
+  rearFan.rotation.x = -Math.PI * .24
+  rearFan.scale.set(1.3, 1, .35)
+  rearFan.renderOrder = 15
+  group.add(rearFan)
 
   // Unmistakable warning triangle ("!") + pointer pin marking the exact failed component (never spins like a car part).
   const faultBeacon = new T.Group()
@@ -237,6 +244,7 @@ export function createWasherFlows(scene: T.Scene) {
       updateTrack(rearTrack, sim.rearFlow, waterColor, phase, false)
 
       for (const fan of frontFans) fan.visible = sim.frontSpray
+      rearFan.visible = sim.rearSpray
       sprayPoints.visible = sim.frontSpray || sim.rearSpray
       if (sprayPoints.visible) {
         for (let i = 0; i < sprayCount; i++) {
@@ -244,17 +252,17 @@ export function createWasherFlows(scene: T.Scene) {
           const t = wrap(u + timeSec * 1.9 + angle / 160, 1)
           if (sim.frontSpray) {
             const [nx, ny, nz] = washerFlowPaths.frontNozzles[i % 2]
-            const fanX = (v - .5) * .20 * t
-            const arcY = ny + .185 * t - .045 * t * t + (w - .5) * .02 * t
-            const arcZ = nz - .26 * t
+            const fanX = (v - .5) * .26 * t
+            const arcY = ny + .245 * t - .055 * t * t + (w - .5) * .02 * t
+            const arcZ = nz - .41 * t
             sprayPos[i * 3] = nx + fanX
             sprayPos[i * 3 + 1] = arcY
             sprayPos[i * 3 + 2] = arcZ
           } else {
             const [rx, ry, rz] = washerFlowPaths.rearNozzle
-            sprayPos[i * 3] = rx + (v - .5) * .12 * t
-            sprayPos[i * 3 + 1] = ry - .16 * t
-            sprayPos[i * 3 + 2] = rz - .10 * t + (w - .5) * .03 * t
+            sprayPos[i * 3] = rx + (v - .5) * .16 * t
+            sprayPos[i * 3 + 1] = ry - .265 * t
+            sprayPos[i * 3 + 2] = rz - .245 * t + (w - .5) * .02 * t
           }
         }
         sprayAttr.needsUpdate = true

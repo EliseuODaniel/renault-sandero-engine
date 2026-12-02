@@ -1,4 +1,5 @@
-import { ArrowLeftRight, BookOpen, Crosshair, Eye, Gauge, Layers3 } from 'lucide-react'
+import { ArrowLeftRight, BookOpen, ChevronDown, ChevronUp, Crosshair, Eye, Gauge, Layers3 } from 'lucide-react'
+import { useState } from 'react'
 import { finalDriveRatio, gears, transmissionMetrics, type GearId } from '../../engine/kinematics/transmission'
 import { performanceAt, type Fuel } from '../../engine/telemetry/performance'
 import { format } from '../controls/inputs'
@@ -37,14 +38,15 @@ export function GearboxControl({
   onFocusGearbox,
   onOpenGuide,
 }: Props) {
+  const [collapsed, setCollapsed] = useState(false)
   const perf = performanceAt(rpm, fuel)
   const metrics = transmissionMetrics(gear, rpm, perf.torque)
   const isReverse = gear === 'R'
   const isNeutral = gear === 'N'
-  const maxTeeth = 44
+  const maxTeeth = 45
 
   return (
-    <section className="gearbox-panel" aria-label="Câmbio manual JH3">
+    <section className={`gearbox-panel${collapsed ? ' is-collapsed' : ''}`} aria-label="Câmbio manual JH3">
       <div className="gearbox-head">
         <div>
           <span className="gearbox-kicker">CÂMBIO MANUAL JH3 · ALAVANCA EM H CONECTADA · 5 MARCHAS + RÉ</span>
@@ -57,8 +59,20 @@ export function GearboxControl({
           <button type="button" className="secondary gearbox-guide-btn" onClick={onOpenGuide}>
             <BookOpen size={14} /> Guia: Câmbio e marchas
           </button>
+          <button
+            type="button"
+            className="secondary tray-collapse-btn"
+            aria-expanded={!collapsed}
+            title={collapsed ? 'Expandir painel do câmbio' : 'Recolher painel do câmbio'}
+            onClick={() => setCollapsed(v => !v)}
+          >
+            {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>{collapsed ? 'Expandir' : 'Recolher'}</span>
+          </button>
         </div>
       </div>
+
+      {!collapsed && <>
 
       <div className="gearbox-simplify-bar" role="group" aria-label="Simplificações didáticas do câmbio">
         <button
@@ -119,7 +133,7 @@ export function GearboxControl({
                 onClick={() => onShift(id)}
               >
                 <span>{id === 'R' ? 'Ré' : `${id}ª`}</span>
-                <small>{id === 'R' ? '-3,55:1' : `${String(gears[id].ratio.toFixed(2)).replace('.', ',')}:1`}</small>
+                <small>{`${format(gears[id].ratio, 2)}:1`}</small>
               </button>
             ))}
           </div>
@@ -140,7 +154,7 @@ export function GearboxControl({
               </span>
             ) : (
               <span>
-                Alavanca em <strong>{metrics.gear.short}</strong> → cabos/trambulador movem a <strong>luva {metrics.gear.sleeve}</strong> → Motora ({metrics.gear.inputTeeth}d ↻) → Movida ({metrics.gear.outputTeeth}d ↺) → Diferencial (4,50:1) → <strong>Rodas para frente</strong>.
+                Alavanca em <strong>{metrics.gear.short}</strong> → cabos/trambulador movem a <strong>luva {metrics.gear.sleeve}</strong> → Motora ({metrics.gear.inputTeeth}d ↻) → Movida ({metrics.gear.outputTeeth}d ↺) → Diferencial ({format(finalDriveRatio, 2)}:1) → <strong>Rodas para frente</strong>.
               </span>
             )}
           </div>
@@ -193,6 +207,7 @@ export function GearboxControl({
           </dl>
         </div>
       </div>
+      </>}
     </section>
   )
 }

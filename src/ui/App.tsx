@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import {
-  Activity, Aperture, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Box, Car, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Compass, Cpu, Crosshair, Droplet, Eye, Flame, Layers3,
+  Activity, Aperture, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, BookOpen, Box, Car, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Compass, Cpu, Crosshair, Droplet, Eye, EyeOff, Flame, Keyboard, Layers3,
   Maximize, Minimize, Mouse, Pause, Play, Power, RefreshCw, RotateCcw, ScanLine, Settings2, Tags, Volume2, VolumeX, X,
 } from 'lucide-react'
 import { createSynth, type SoundCue } from '../audio/synth'
@@ -11,11 +11,12 @@ import { vehicleSystems, type VehicleSystem, type VehicleView } from '../engine/
 import { acousticLoad, advanceRevs, revTarget } from '../engine/kinematics/revs'
 import { effectiveCompressionRatio, engineState } from '../engine/kinematics/mechanism'
 import { mm, rodAdjustment, specification as spec, wrap, type CylinderId } from '../engine/specifications/b4d'
+import { defaultPaint, defaultWheelStyle } from '../engine/specifications/sandero-trim'
 import { defaultFuel, type Fuel } from '../engine/telemetry/performance'
 import { levelMeta, resolveExplorationLevel, resolveStoryChapter, storyChapters, type ExplorationLevel, type StoryChapterId } from '../engine/storytelling'
 import { burnDuration, defaultTiming, firingAngle, ignitionAge, injectionPulse, injectionWindow, mixtureInflow, sparkDuration, valveWindow, type Timing } from '../engine/timing/cycle'
 import { mountViewport } from '../scene/rendering/viewport'
-import { showsOil, defaultNavigation, modes, type Mode, type Navigation, type SceneOptions } from '../scene/view'
+import { showsOil, defaultNavigation, defaultCarLayers, modes, type CarLayerId, type Mode, type Navigation, type SceneOptions } from '../scene/view'
 import { format, IconButton, Range } from './controls/inputs'
 import { Pedals } from './controls/Pedals'
 import { Telemetry } from './dashboard/Telemetry'
@@ -47,18 +48,45 @@ const modeIconsById: Record<Mode, typeof Box> = {
   isolated: Crosshair,
 }
 const navigationModes = { walk: 'Drone', orbit: 'Girar' } as const
+const carQuickSystems: readonly { id: VehicleView, label: string }[] = [
+  { id: 'exterior', label: 'Carro externo' },
+  { id: 'overview', label: 'Cofre e assoalho' },
+  { id: 'drivetrain', label: 'Câmbio' },
+  { id: 'brakes', label: 'Freios ABS' },
+  { id: 'chassis', label: 'Suspensão' },
+  { id: 'washer', label: 'Lavador' },
+  { id: 'lubrication', label: 'Lubrificação' },
+  { id: 'fuel', label: 'Combustível' },
+  { id: 'cooling', label: 'Arrefecimento' },
+  { id: 'intake', label: 'Admissão' },
+  { id: 'electrical', label: 'Elétrica' },
+  { id: 'exhaust', label: 'Escapamento' },
+]
 const playbackRates = [.01, .05, .1, .25, .5, 1]
 const flameInspectionAge = Math.round(burnDuration * 2 / 3)
 const defaultCamera = (mode: Mode, vehicleScope: boolean): SceneOptions['camera'] =>
   mode === 'flow' ? 'exhaust' : mode === 'injection' ? 'fuel' : mode === 'combustion' ? 'chamber' : vehicleScope ? 'vehicle' : 'studio'
 const initialOptions: SceneOptions = {
-  mode: 'cutaway', opacity: .26, explosion: .7, selected: 'piston-2', cylinder: 1,
-  labels: false, quality: 'auto', particles: .8, camera: 'studio', cameraRevision: 0,
-  vehicleView: 'overview', vehicleScope: false, systemFlows: true, gasFuelFlows: true, gear: '1',
+  mode: 'assembly', opacity: .26, explosion: .7, selected: 'carBody', cylinder: 1,
+  labels: false, quality: 'auto', particles: .8, camera: 'vehicle', cameraRevision: 0,
+  vehicleView: 'exterior', vehicleScope: true, systemFlows: true, gasFuelFlows: true, gear: '1',
   gearboxIsolateActive: false, gearboxHideCase: false,
   washerCommand: 'front', washerFault: 'none',
   hoodOpen: false, doorsOpen: false, bootOpen: false,
   brakeLevel: 0.45, brakeAbs: true, steerDeg: 0, suspensionBump: false,
+  layers: defaultCarLayers,
+  paint: defaultPaint,
+  wheelStyle: defaultWheelStyle,
+  headlights: false,
+  hazardLights: false,
+  wipersActive: false,
+}
+const layerPeelOrder: readonly CarLayerId[] = ['body', 'interior', 'engineBay', 'wheels']
+const layerNames: Record<CarLayerId, string> = {
+  body: 'Lataria',
+  interior: 'Cabine',
+  engineBay: 'Cofre',
+  wheels: 'Rodas',
 }
 const initialAngle = 19
 
@@ -80,7 +108,8 @@ export function App() {
   const [fullscreen, setFullscreen] = useState(false)
   const [navigation, setNavigation] = useState<Navigation>(defaultNavigation)
   const [pane, setPane] = useState<'telemetry' | 'parts'>('telemetry')
-  const [dialog, setDialog] = useState<'settings' | 'charts' | 'reference'>()
+  const [dialog, setDialog] = useState<'settings' | 'charts' | 'reference' | 'shortcuts'>()
+  const [hudHidden, setHudHidden] = useState(false)
   const [status, setStatus] = useState<'loading' | 'ready' | 'lost' | 'error'>('loading')
   const [parts, setParts] = useState<PartInfo[]>([])
   const stage = useRef<HTMLElement>(null)
@@ -101,8 +130,8 @@ export function App() {
   const [gear, setGear] = useState<GearId>('1')
   const [shifting, setShifting] = useState(false)
   const shiftState = useRef<{ from?: GearId, to: GearId, elapsed: number, duration: number }>({ to: '1', elapsed: 1, duration: .92 })
-  const current = useRef({ options, timing, on, paused, target, rate, sound, volume, pedalDown })
-  current.current = { options, timing, on, paused, target, rate, sound, volume, pedalDown }
+  const current = useRef({ options, timing, on, paused, target, rate, sound, volume, pedalDown, fuel })
+  current.current = { options, timing, on, paused, target, rate, sound, volume, pedalDown, fuel }
   const tint = modes.find(m => m.id === options.mode)!
   const system = options.vehicleView === 'overview' ? undefined : vehicleSystems[options.vehicleView]
   const systemKinds: readonly PartKind[] | undefined = options.vehicleScope ? system?.parts : undefined
@@ -178,6 +207,15 @@ export function App() {
               brakeAbs: options.brakeAbs,
               steerDeg: options.steerDeg,
               suspensionBump: options.suspensionBump,
+              paint: options.paint,
+              wheelStyle: options.wheelStyle,
+              headlights: options.headlights,
+              hazardLights: options.hazardLights,
+              wipersActive: options.wipersActive,
+              engineOn: current.current.on && !current.current.paused,
+              liveRpm: current.current.on ? simulation.current.rpm : 0,
+              fuel: current.current.fuel,
+              throttleDown: current.current.pedalDown,
             },
           }
         },
@@ -271,6 +309,65 @@ export function App() {
     if (!on || paused || !sound || !volume) cues.current = []
   }, [on, paused, sound, volume])
 
+  const shortcutHandlers = useRef({
+    togglePlay: () => {},
+    selectLevel: (_level: ExplorationLevel) => {},
+    toggleLabels: () => {},
+    toggleHud: () => {},
+    showOverview: () => {},
+    toggleSound: () => {},
+    openShortcuts: () => {},
+    escape: () => {},
+  })
+  shortcutHandlers.current = {
+    togglePlay: () => { if (on) runOrPause(); else power() },
+    selectLevel,
+    toggleLabels: () => change({ labels: !options.labels }),
+    toggleHud: () => setHudHidden(v => !v),
+    showOverview,
+    toggleSound,
+    openShortcuts: () => setDialog(d => d === 'shortcuts' ? undefined : 'shortcuts'),
+    escape: () => {
+      if (hudHidden) { setHudHidden(false); return }
+      if (guide) endLesson()
+    },
+  }
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      const target = event.target as HTMLElement | null
+      const tag = target?.tagName
+      const isEditable = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || Boolean(target?.isContentEditable)
+      if (isEditable) return
+      if (dialog && event.key !== '?') return
+      if (event.key === 'Escape') {
+        shortcutHandlers.current.escape()
+        return
+      }
+      if (event.key === '?') {
+        event.preventDefault()
+        shortcutHandlers.current.openShortcuts()
+        return
+      }
+      if (event.key === ' ') {
+        if (tag === 'BUTTON' || tag === 'A') return
+        event.preventDefault()
+        shortcutHandlers.current.togglePlay()
+        return
+      }
+      const lower = event.key.toLowerCase()
+      if (lower === '1') shortcutHandlers.current.selectLevel('car')
+      else if (lower === '2') shortcutHandlers.current.selectLevel('engine')
+      else if (lower === '3') shortcutHandlers.current.selectLevel('cylinder')
+      else if (lower === 'l') shortcutHandlers.current.toggleLabels()
+      else if (lower === 'h') shortcutHandlers.current.toggleHud()
+      else if (lower === 'r') shortcutHandlers.current.showOverview()
+      else if (lower === 'm') shortcutHandlers.current.toggleSound()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [dialog])
+
   function enableSound() {
     void synth.enable().catch(() => setSound(false))
   }
@@ -313,7 +410,7 @@ export function App() {
         didactic: false,
         vehicleScope: true,
         mode,
-        vehicleView: options.vehicleScope ? options.vehicleView : 'overview',
+        vehicleView: options.vehicleScope ? options.vehicleView : 'exterior',
         camera: 'vehicle',
         cameraRevision: options.cameraRevision + 1,
       })
@@ -321,12 +418,13 @@ export function App() {
       return
     }
     if (level === 'engine') {
-      const mode: Mode = structureModes.includes(options.mode) ? options.mode : 'cutaway'
+      const mode: Mode = !options.vehicleScope && structureModes.includes(options.mode) ? options.mode : 'cutaway'
       change({
         didactic: false,
         vehicleScope: false,
         vehicleView: 'overview',
         mode,
+        selected: options.selected === 'carBody' ? 'piston-2' : options.selected,
         camera: 'studio',
         cameraRevision: options.cameraRevision + 1,
       })
@@ -397,9 +495,33 @@ export function App() {
     setAngle(initialAngle)
     setPane('telemetry')
     setDialog(undefined)
+    setHudHidden(false)
     setNavigation(defaultNavigation)
     cameraNavigation.current?.navigate(defaultNavigation)
-    setOptions(o => ({ ...initialOptions, cameraRevision: o.cameraRevision + 1 }))
+    setOptions(o => ({ ...initialOptions, layers: { ...defaultCarLayers }, cameraRevision: o.cameraRevision + 1 }))
+  }
+
+  function toggleLayer(layer: CarLayerId) {
+    setManualStoryId(undefined)
+    setOptions(o => {
+      const currentLayers = o.layers ?? defaultCarLayers
+      return { ...o, layers: { ...currentLayers, [layer]: !currentLayers[layer] } }
+    })
+  }
+
+  function peelNextLayer() {
+    setManualStoryId(undefined)
+    setOptions(o => {
+      const currentLayers = o.layers ?? defaultCarLayers
+      const next = layerPeelOrder.find(id => currentLayers[id])
+      if (next) return { ...o, layers: { ...currentLayers, [next]: false } }
+      return { ...o, stripHousing: true }
+    })
+  }
+
+  function restoreLayers() {
+    setManualStoryId(undefined)
+    change({ layers: { ...defaultCarLayers }, stripHousing: false })
   }
 
   function toggleDidacticView() {
@@ -727,37 +849,43 @@ export function App() {
     ?? resolveStoryChapter(options, guide)
   const activeLevel = resolveExplorationLevel(options)
   const activeScale = levelMeta[activeLevel]
+  const carLayers = options.layers ?? defaultCarLayers
+  const activeLayersList = layerPeelOrder.filter(id => carLayers[id])
+  const hiddenLayerLabels = layerPeelOrder.filter(id => !carLayers[id]).map(id => layerNames[id])
 
-  return <>
+  return <div className="app-shell">
     <header className="topbar">
       <div className="topbar-inner">
-        <div className="brand">
-          <span className="brand-mark"><Box size={19} strokeWidth={1.65} /></span>
-          <span>Simulador <strong>SCe</strong></span>
+        <div className="brand-group">
+          <span className="brand-mark" aria-hidden="true"><Box size={18} strokeWidth={1.7} /></span>
+          <div className="brand-title">
+            <div className="kicker"><i /> SANDERO 2018 <span /> BRASIL</div>
+            <h1>RENAULT 1.0 <em>SCe</em></h1>
+          </div>
+          <dl className="hero-spec" aria-label="Especificações do motor">
+            <div><dt>Código</dt><dd>B4D HS</dd></div>
+            <div><dt>Cilindrada</dt><dd>999 <small>cm³</small></dd></div>
+            <div><dt>Arquitetura</dt><dd>3 cil. <small>·</small> 12V</dd></div>
+          </dl>
         </div>
         <nav aria-label="Ferramentas do simulador">
-          <button type="button" className="top-button top-reset" onClick={resetAll} title="Voltar ao início de tudo">
-            <RotateCcw size={15} /> Reiniciar
+          <button type="button" className="top-button top-shortcuts" onClick={() => setDialog('shortcuts')} title="Atalhos de teclado (?)">
+            <Keyboard size={16} /> <span>Atalhos</span>
           </button>
-          <button className="top-button" onClick={() => setDialog('reference')}><CircleHelp size={17} /> Ficha técnica</button>
-          <button className="top-button" onClick={() => setDialog('settings')}><Settings2 size={17} /> Ajustes</button>
+          <button type="button" className="top-button top-reset" onClick={resetAll} title="Voltar ao início de tudo">
+            <RotateCcw size={15} /> <span>Reiniciar</span>
+          </button>
+          <button type="button" className="top-button" onClick={() => setDialog('reference')}>
+            <CircleHelp size={16} /> <span>Ficha técnica</span>
+          </button>
+          <button type="button" className="top-button" onClick={() => setDialog('settings')}>
+            <Settings2 size={16} /> <span>Ajustes</span>
+          </button>
         </nav>
       </div>
     </header>
 
     <main>
-      <div className="hero-heading">
-        <div>
-          <div className="kicker"><i /> SANDERO 2018 <span /> BRASIL</div>
-          <h1>RENAULT 1.0 <em>SCe</em></h1>
-        </div>
-        <dl className="hero-spec" aria-label="Especificações do motor">
-          <div><dt>Código</dt><dd>B4D HS</dd></div>
-          <div><dt>Cilindrada</dt><dd>999 <small>cm³</small></dd></div>
-          <div><dt>Arquitetura</dt><dd>3 cil. <small>·</small> 12V</dd></div>
-        </dl>
-      </div>
-
       <div className="workspace">
         <div className="viewer">
           <div className="nav-header">
@@ -805,14 +933,20 @@ export function App() {
                         {(Object.keys(vehicleSystems) as VehicleSystem[]).map(id => <option key={id} value={id}>{vehicleSystems[id].label}</option>)}
                       </select><ChevronDown size={14} />
                     </label>
-                    <button
-                      type="button"
-                      className="secondary systems-toggle"
-                      aria-pressed={options.vehicleView === 'exterior'}
-                      onClick={() => setVehicleView(options.vehicleView === 'exterior' ? 'overview' : 'exterior')}
-                    >
-                      <Car size={14} /> Carro externo
-                    </button>
+                    <div className="system-chips" role="group" aria-label="Atalhos de sistemas do carro">
+                      {carQuickSystems.map(item => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          className="secondary systems-chip"
+                          aria-pressed={options.vehicleView === item.id}
+                          onClick={() => setVehicleView(item.id)}
+                        >
+                          {item.id === 'exterior' && <Car size={13} />}
+                          {item.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                   <div className="subnav-pills" role="group" aria-label="Estilo visual do carro">
                     {carStructureModes.map(id => {
@@ -935,12 +1069,18 @@ export function App() {
             </div>
           )}
 
-          <section ref={stage} className={`stage${guide ? ' guided' : ''}`} data-testid="stage" data-state={status} data-mode={options.mode}
+          <section ref={stage} className={`stage${guide ? ' guided' : ''}${hudHidden ? ' hud-hidden' : ''}`} data-testid="stage" data-state={status} data-mode={options.mode}
             data-scope={options.vehicleScope ? 'vehicle' : 'engine'} data-didactic={options.didactic ? 'true' : 'false'}
             data-housing={options.stripHousing ? 'stripped' : 'full'} data-gas-fuel-flows={options.gasFuelFlows === false ? 'hidden' : 'visible'}
-            data-level={activeLevel} data-experience={experience} aria-label="Visualizador 3D">
+            data-layers={activeLayersList.join(',')}
+            data-level={activeLevel} data-experience={experience} data-hud={hudHidden ? 'hidden' : 'visible'} aria-label="Visualizador 3D">
             <div className="stage-grid" aria-hidden="true" />
             <div ref={labels} className="labels-layer" />
+            {hudHidden && (
+              <button type="button" className="hud-restore" onClick={() => setHudHidden(false)}>
+                <Eye size={14} /> Mostrar HUD (H)
+              </button>
+            )}
             <div className="stage-top">
               <div className="view-readout">
                 <span>
@@ -957,11 +1097,13 @@ export function App() {
                     ? `Etapa ${guide.index + 1} de ${lessonSteps.length} · ${step.title}`
                     : options.stripHousing
                       ? 'Sem carcaça · apenas peças internas em ação'
-                      : options.vehicleScope
-                        ? system?.label ?? 'Cofre e assoalho'
-                        : options.didactic
-                          ? `Cilindro ${options.cylinder} · Válvulas, gasolina, fumaça e óleo`
-                          : tint.detail}
+                      : options.vehicleScope && options.vehicleView === 'exterior' && hiddenLayerLabels.length > 0
+                        ? `Sem ${hiddenLayerLabels.join(', ').toLowerCase()} · mecânica exposta`
+                        : options.vehicleScope
+                          ? system?.label ?? 'Cofre e assoalho'
+                          : options.didactic
+                            ? `Cilindro ${options.cylinder} · Válvulas, gasolina, fumaça e óleo`
+                            : tint.detail}
                 </small>
               </div>
               <div className="stage-tools">
@@ -975,9 +1117,11 @@ export function App() {
                     <option value="fuel">Detalhe do injetor</option>
                     <option value="chamber">Detalhe da câmara</option>
                     <option value="vehicle">Cofre e assoalho</option>
+                    <option value="cockpit">Cockpit (Motorista)</option>
                   </select><ChevronDown size={13} />
                 </label>
-                <IconButton label="Rótulos 3D" pressed={options.labels} onClick={() => change({ labels: !options.labels })}><Tags size={16} /></IconButton>
+                <IconButton label="Rótulos 3D (L)" pressed={options.labels} onClick={() => change({ labels: !options.labels })}><Tags size={16} /></IconButton>
+                <IconButton label="Modo foco · ocultar HUD (H)" pressed={hudHidden} onClick={() => setHudHidden(v => !v)}><EyeOff size={16} /></IconButton>
                 <button type="button" className="camera-overview" onClick={showOverview}><RotateCcw size={15} /> Ver tudo</button>
                 <IconButton label={fullscreen ? 'Sair da tela cheia' : 'Tela cheia'} onClick={() => void toggleFullscreen()}>{fullscreen ? <Minimize size={16} /> : <Maximize size={16} />}</IconButton>
               </div>
@@ -1106,10 +1250,39 @@ export function App() {
               doorsOpen={Boolean(options.doorsOpen)}
               bootOpen={Boolean(options.bootOpen)}
               steerDeg={options.steerDeg ?? 0}
+              layers={carLayers}
+              stripHousing={Boolean(options.stripHousing)}
+              paint={options.paint ?? defaultPaint}
+              wheelStyle={options.wheelStyle ?? defaultWheelStyle}
+              headlights={Boolean(options.headlights)}
+              hazardLights={Boolean(options.hazardLights)}
+              wipersActive={Boolean(options.wipersActive)}
+              inCockpit={options.camera === 'cockpit'}
               onToggleHood={() => change({ hoodOpen: !options.hoodOpen })}
               onToggleDoors={() => change({ doorsOpen: !options.doorsOpen })}
               onToggleBoot={() => change({ bootOpen: !options.bootOpen })}
               onSteer={steerDeg => change({ steerDeg })}
+              onToggleLayer={toggleLayer}
+              onToggleHousing={() => change({ stripHousing: !options.stripHousing })}
+              onPeelNextLayer={peelNextLayer}
+              onRestoreLayers={restoreLayers}
+              onPaint={paint => change({ paint })}
+              onWheelStyle={wheelStyle => change({ wheelStyle })}
+              onToggleHeadlights={() => change({ headlights: !options.headlights })}
+              onToggleHazard={() => change({ hazardLights: !options.hazardLights })}
+              onToggleWipers={() => change({ wipersActive: !options.wipersActive })}
+              onEnterCockpit={() => {
+                if (options.camera === 'cockpit') {
+                  change({ camera: 'vehicle', cameraRevision: options.cameraRevision + 1 })
+                } else {
+                  change({
+                    camera: 'cockpit',
+                    cameraRevision: options.cameraRevision + 1,
+                    mode: 'assembly',
+                    layers: { ...carLayers, interior: true },
+                  })
+                }
+              }}
               onFocusPart={partId => {
                 change({ selected: partId, hoodOpen: true })
                 setPane('parts')
@@ -1291,11 +1464,12 @@ export function App() {
           </div>
           <div className="panel-content">
             {pane === 'telemetry' ? <Telemetry rpm={liveRpm} engine={engine} angle={angle} timing={timing}
-              cylinder={options.cylinder} onCylinder={selectCylinder} fuel={fuel} onCharts={() => setDialog('charts')} />
+              cylinder={options.cylinder} onCylinder={selectCylinder} fuel={fuel} onFuel={setFuel} onCharts={() => setDialog('charts')} />
               : <Parts key={options.vehicleScope ? options.vehicleView : 'engine'}
                 parts={systemKinds ? parts.filter(part => systemKinds.includes(part.kind)) : parts}
                 selected={options.selected} onSelect={selected => { endLesson(); change({ selected }) }}
-                isolate={() => setMode('isolated')} demonstrate={demonstrate} />}
+                isolate={() => setMode('isolated')} demonstrate={demonstrate}
+                onFocus={() => cameraNavigation.current?.focusSelected()} />}
           </div>
           <div className="panel-footer"><i className={on && !paused ? 'live' : ''} /> {statusLabel}</div>
         </aside>
@@ -1327,6 +1501,36 @@ export function App() {
         <p>O coletor de escape integra o cabeçote, com o catalisador fixado à saída comum. O óleo troca calor com o líquido de arrefecimento.</p>
       </div>
     </Dialog>}
+    {dialog === 'shortcuts' && <Dialog title="Atalhos e navegação 3D" close={() => setDialog(undefined)}>
+      <div className="shortcuts-grid">
+        <section>
+          <h3>Simulação e visualização</h3>
+          <dl className="shortcut-list">
+            <div><dt><kbd>Espaço</kbd></dt><dd>Ligar, pausar ou retomar motor</dd></div>
+            <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Alternar escala (Carro · Motor · Cilindro)</dd></div>
+            <div><dt><kbd>L</kbd></dt><dd>Mostrar ou ocultar Rótulos 3D</dd></div>
+            <div><dt><kbd>H</kbd></dt><dd>Modo foco (ocultar/mostrar HUD na cena)</dd></div>
+            <div><dt><kbd>R</kbd></dt><dd>Enquadrar tudo (Ver tudo)</dd></div>
+            <div><dt><kbd>M</kbd></dt><dd>Silenciar ou ativar áudio sintético</dd></div>
+            <div><dt><kbd>?</kbd></dt><dd>Abrir ou fechar esta tela de atalhos</dd></div>
+            <div><dt><kbd>Esc</kbd></dt><dd>Sair do guia ou restaurar HUD</dd></div>
+          </dl>
+        </section>
+        <section>
+          <h3>Câmera e inspeção 3D</h3>
+          <dl className="shortcut-list">
+            <div><dt><kbd>Arrastar</kbd></dt><dd>Girar câmera ao redor do modelo</dd></div>
+            <div><dt><kbd>Scroll</kbd></dt><dd>Aproximar ou afastar no cursor</dd></div>
+            <div><dt><kbd>Clique</kbd></dt><dd>Selecionar e abrir ficha da peça</dd></div>
+            <div><dt><kbd>Duplo clique</kbd></dt><dd>Enquadrar peça sob o cursor</dd></div>
+            <div><dt><kbd>F</kbd></dt><dd>Focar peça selecionada</dd></div>
+            <div><dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt><dd>Voar com a câmera (modo Drone)</dd></div>
+            <div><dt><kbd>Q</kbd> / <kbd>E</kbd></dt><dd>Subir ou descer na vertical da tela</dd></div>
+            <div><dt><kbd>Setas</kbd></dt><dd>Olhar para os lados, cima e baixo</dd></div>
+          </dl>
+        </section>
+      </div>
+    </Dialog>}
     {dialog === 'settings' && <Dialog title="Ajustes" close={() => setDialog(undefined)}>
       <div className="setting-grid">
         <section>
@@ -1351,5 +1555,5 @@ export function App() {
         </section>
       </div>
     </Dialog>}
-  </>
+  </div>
 }

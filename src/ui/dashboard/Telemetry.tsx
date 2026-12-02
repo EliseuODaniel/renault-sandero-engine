@@ -19,9 +19,9 @@ function Gauge({ rpm }: { rpm: number }) {
   </div>
 }
 
-export function Telemetry({ rpm, engine, angle, cylinder, onCylinder, onCharts, fuel, timing }: {
+export function Telemetry({ rpm, engine, angle, cylinder, onCylinder, onCharts, fuel, onFuel, timing }: {
   rpm: number, engine: EngineState, angle: number, cylinder: CylinderId, onCylinder: (id: CylinderId) => void,
-  onCharts: () => void, fuel: Fuel, timing: Timing
+  onCharts: () => void, fuel: Fuel, onFuel?: (fuel: Fuel) => void, timing: Timing
 }) {
   const t = performanceAt(rpm, fuel)
   const selected = engine.cylinders[cylinder - 1]
@@ -43,7 +43,22 @@ export function Telemetry({ rpm, engine, angle, cylinder, onCylinder, onCharts, 
       </button>)}
     </section>
     <dl className="readouts">
-      <div><dt>Combustível</dt><dd data-testid="telemetry-fuel">{fuelLabels[fuel]}</dd></div>
+      <div>
+        <dt>Combustível</dt>
+        <dd className="fuel-value">
+          <span data-testid="telemetry-fuel">{fuelLabels[fuel]}</span>
+          {onFuel && (
+            <button
+              type="button"
+              className="fuel-swap-btn"
+              title={`Trocar para ${fuel === 'gasoline' ? 'Etanol (82 cv)' : 'Gasolina (79 cv)'}`}
+              onClick={() => onFuel(fuel === 'gasoline' ? 'ethanol' : 'gasoline')}
+            >
+              {fuel === 'gasoline' ? '→ Etanol' : '→ Gasolina'}
+            </button>
+          )}
+        </dd>
+      </div>
       <div><dt>Virabrequim</dt><dd data-testid="telemetry-angle">{format(angle, 0)}°</dd></div>
       <div><dt>Avanço</dt><dd>{timing.advance}° APMS</dd></div>
       <div><dt>Ignições</dt><dd>{format(t.firingHz, 1)} Hz</dd></div>

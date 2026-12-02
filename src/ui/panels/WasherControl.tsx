@@ -1,4 +1,5 @@
-import { AlertTriangle, CheckCircle2, Crosshair, Droplets, Power, Wrench, Zap } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronDown, ChevronUp, Crosshair, Droplets, Power, Wrench, Zap } from 'lucide-react'
+import { useState } from 'react'
 import {
   washerFaultOrder,
   washerFaults,
@@ -23,27 +24,40 @@ const commandButtons: readonly { id: WasherCommand, label: string, hint: string 
 ]
 
 export function WasherControl({ command, fault, angle, onCommand, onFault, onFocusPart }: Props) {
+  const [collapsed, setCollapsed] = useState(false)
   const sim = washerState(command, fault, angle)
   const guide = washerFaults[fault]
   const hasFault = fault !== 'none'
   const focusTarget = guide.faultPart === 'none' ? 'washerPump' : guide.faultPart
 
   return (
-    <section className="washer-panel" aria-label="Lavador do para-brisa e diagnóstico de conserto">
+    <section className={`washer-panel${collapsed ? ' is-collapsed' : ''}`} aria-label="Lavador do para-brisa e diagnóstico de conserto">
       <div className="washer-head">
         <div>
           <span className="washer-kicker">LAVADOR DO PARA-BRISA · BOMBA BIDIRECIONAL 12 V · SANDERO 2018</span>
           <strong>{guide.title}</strong>
         </div>
-        <button
-          type="button"
-          className="secondary washer-focus-btn"
-          onClick={() => onFocusPart(focusTarget)}
-        >
-          <Crosshair size={14} /> {hasFault ? 'Focar defeito no 3D' : 'Focar bomba 3D'}
-        </button>
+        <div className="chassis-head-actions">
+          <button
+            type="button"
+            className="secondary washer-focus-btn"
+            onClick={() => onFocusPart(focusTarget)}
+          >
+            <Crosshair size={14} /> {hasFault ? 'Focar defeito no 3D' : 'Focar bomba 3D'}
+          </button>
+          <button
+            type="button"
+            className="secondary tray-collapse-btn"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(v => !v)}
+          >
+            {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>{collapsed ? 'Expandir' : 'Recolher'}</span>
+          </button>
+        </div>
       </div>
 
+      {!collapsed && <>
       <div className="washer-top-row">
         <div className="washer-commands" role="group" aria-label="Acionamento da alavanca do lavador">
           {commandButtons.map(item => (
@@ -127,6 +141,7 @@ export function WasherControl({ command, fault, angle, onCommand, onFault, onFoc
           </div>
         </div>
       </div>
+      </>}
     </section>
   )
 }

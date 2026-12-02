@@ -1,5 +1,5 @@
-import { Droplet, Flame, Layers3, Wind, X } from 'lucide-react'
-import type { CSSProperties } from 'react'
+import { ChevronDown, ChevronUp, Droplet, Flame, Layers3, Wind, X } from 'lucide-react'
+import { useState, type CSSProperties } from 'react'
 import { computeDidacticCutawayFrame, didacticInspectionPhases } from '../../engine/cutaway-visual'
 import type { CylinderId } from '../../engine/specifications/b4d'
 import { fuelLabels, type Fuel } from '../../engine/telemetry/performance'
@@ -35,6 +35,7 @@ export function DidacticBar({
   onInspectPhase: (phase: number) => void
   onClose: () => void
 }) {
+  const [collapsed, setCollapsed] = useState(false)
   const snapshot = computeDidacticCutawayFrame(angle, cylinder, timing, fuel, rpm)
   const phases = didacticInspectionPhases(timing)
   const intakeMm = snapshot.cylinder.intake * 1000
@@ -42,18 +43,30 @@ export function DidacticBar({
   const maxLiftMm = Math.max(1, timing.lift * 1000)
 
   return (
-    <section className="didactic-bar" aria-label="Corte didático 3D do cilindro">
+    <section className={`didactic-bar${collapsed ? ' is-collapsed' : ''}`} aria-label="Corte didático 3D do cilindro">
       <div className="didactic-bar-head">
         <div className="didactic-phase-chip" style={{ '--phase': snapshot.cylinder.stroke.color } as CSSProperties}>
           <span className="didactic-dot" />
           <strong>Corte didático 3D · Cilindro {cylinder} · {snapshot.cylinder.stroke.name}</strong>
           <small>{Math.floor(snapshot.phase)}° · {format(snapshot.pressureBar, 1)} bar · {fuelLabels[fuel]}</small>
         </div>
-        <button type="button" className="secondary didactic-exit" onClick={onClose}>
-          <X size={14} /> Sair do corte didático
-        </button>
+        <div className="chassis-head-actions">
+          <button
+            type="button"
+            className="secondary tray-collapse-btn"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(v => !v)}
+          >
+            {collapsed ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+            <span>{collapsed ? 'Expandir' : 'Recolher'}</span>
+          </button>
+          <button type="button" className="secondary didactic-exit" onClick={onClose}>
+            <X size={14} /> Sair do corte didático
+          </button>
+        </div>
       </div>
 
+      {!collapsed && <>
       <div className="didactic-meters">
         <div className="didactic-meter" data-active={snapshot.intakeOpenRatio > 0.05 ? 'true' : 'false'}>
           <div className="didactic-meter-head">
@@ -118,6 +131,7 @@ export function DidacticBar({
           <Wind size={13} /> Gases e combustível
         </button>
       </div>
+      </>}
     </section>
   )
 }

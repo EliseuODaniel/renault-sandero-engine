@@ -46,12 +46,25 @@ export function Charts({ fuel, rpm, cylinder, angle, timing }: {
       <button aria-pressed={!pressure} onClick={() => { setView('performance'); setProbe(undefined) }}>Potência e torque</button>
       <button aria-pressed={pressure} onClick={() => { setView('pressure'); setProbe(undefined) }}>Pressão no cilindro</button>
     </div>
-    <p className="chart-description">{pressure
-      ? `Cilindro ${cylinder} · Pressão absoluta teórica em um ciclo de quatro tempos.`
-      : `${fuel === 'ethanol' ? 'Etanol' : 'Gasolina'} · Plena carga estimada a partir dos picos de catálogo.`}</p>
+    <div className="chart-header-row">
+      <p className="chart-description">{pressure
+        ? `Cilindro ${cylinder} · Pressão absoluta teórica em um ciclo de quatro tempos.`
+        : `${fuel === 'ethanol' ? 'Etanol' : 'Gasolina'} · Plena carga estimada a partir dos picos de catálogo.`}</p>
+      <div className="chart-legend" aria-label="Legenda das curvas">
+        {pressure ? (
+          <span><i style={{ background: '#f0c44f' }} /> Pressão (bar)</span>
+        ) : (
+          <>
+            <span><i style={{ background: '#f0c44f' }} /> Torque (N·m)</span>
+            <span><i style={{ background: '#74bafa' }} /> Potência (cv)</span>
+          </>
+        )}
+      </div>
+    </div>
     <svg className="plot" viewBox={`0 0 ${width} ${height}`} tabIndex={0} role="img"
       aria-label={pressure ? 'Pressão teórica em bar por ângulo do ciclo' : 'Torque em newton-metro e potência em cv por RPM'}
-      onPointerMove={track} onPointerLeave={() => setProbe(undefined)} onKeyDown={key}>
+      onPointerDown={track} onPointerMove={track} onPointerLeave={() => setProbe(undefined)} onKeyDown={key}>
+      <text x={plot.x - 10} y={11} textAnchor="end" className="plot-unit">{pressure ? 'bar' : 'N·m / cv'}</text>
       {pressure && strokes.map((s, i) => <g key={s.name}>
         <rect x={plot.x + plot.w * i / 4} y={plot.y} width={plot.w / 4} height={plot.h} fill={s.color} opacity=".06" />
         <text x={plot.x + plot.w * (i + .5) / 4} y={34} textAnchor="middle">{s.name}</text>
