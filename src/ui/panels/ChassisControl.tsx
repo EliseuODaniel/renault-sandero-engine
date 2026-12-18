@@ -320,7 +320,7 @@ export function BrakesControl({
         </div>
         <div>
           <dt>Discos dianteiros (258 mm · 70%)</dt>
-          <dd>{Math.round(sim.frontPressureBar)} bar · pinça fixa</dd>
+          <dd>{Math.round(sim.frontPressureBar)} bar · pinças flutuantes monopistão</dd>
         </div>
         <div>
           <dt>Tambores traseiros (203 mm · 30%)</dt>
@@ -354,9 +354,9 @@ export function SuspensionSteeringControl({
   const [collapsed, setCollapsed] = useState(false)
   const st = steeringKinematics(steerDeg)
   const presets = [
-    { label: 'Esquerda (-32°)', deg: 32 },
+    { label: 'Esquerda (+32°)', deg: 32 },
     { label: 'Centro (0°)', deg: 0 },
-    { label: 'Direita (+32°)', deg: -32 },
+    { label: 'Direita (-32°)', deg: -32 },
   ]
 
   return (

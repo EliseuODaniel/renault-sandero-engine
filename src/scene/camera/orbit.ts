@@ -1,6 +1,6 @@
 import * as T from 'three'
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js'
-import type { CameraView, Navigation } from '../view'
+import type { CameraView } from '../view'
 
 const aspectScale = (aspect: number) => Math.max(1, 1.04 / aspect)
 
@@ -20,12 +20,19 @@ export function makeCamera(canvas: HTMLCanvasElement) {
   const camera = new T.PerspectiveCamera(34, 1, .008, 24)
   const controls = new OrbitControls(camera, canvas)
   controls.enableDamping = true
-  controls.dampingFactor = .105
-  controls.minDistance = .10
-  controls.maxDistance = 2.8
+  controls.dampingFactor = .08
+  controls.rotateSpeed = .78
+  controls.enablePan = true
+  controls.screenSpacePanning = true
+  controls.panSpeed = .85
+  controls.minDistance = .08
+  controls.maxDistance = 8.5
+  controls.minPolarAngle = .04
   controls.maxPolarAngle = Math.PI * .92
-  controls.zoomSpeed = .9
+  controls.zoomSpeed = .95
   controls.zoomToCursor = true
+  controls.mouseButtons = { LEFT: T.MOUSE.ROTATE, MIDDLE: T.MOUSE.PAN, RIGHT: T.MOUSE.PAN }
+  controls.touches = { ONE: T.TOUCH.ROTATE, TWO: T.TOUCH.DOLLY_PAN }
   controls.target.set(0, .102, 0)
   camera.position.copy(controls.target).add(cameraVectors.studio)
   controls.update()
@@ -33,8 +40,15 @@ export function makeCamera(canvas: HTMLCanvasElement) {
   const aim = controls.target.clone()
   const destination = camera.position.clone()
   let transitioning = false
-  let free = false
-  const cancel = () => { transitioning = false }
+  const transitionListeners = new Set<(completed: boolean) => void>()
+  const finishTransition = (completed: boolean) => {
+    if (!transitioning) return
+    transitioning = false
+    for (const listener of [...transitionListeners]) {
+      listener(completed)
+    }
+  }
+  const cancel = () => { finishTransition(false) }
   controls.addEventListener('start', cancel)
   const direction = new T.Vector3()
   const lateral = new T.Vector3()
@@ -44,9 +58,15 @@ export function makeCamera(canvas: HTMLCanvasElement) {
 
   return {
     camera, controls,
-    navigate(mode: Navigation) {
-      free = mode === 'walk'
-      controls.maxPolarAngle = free ? Math.PI : Math.PI * .92
+    isTransitioning() {
+      return transitioning
+    },
+    cancelTransition() {
+      cancel()
+    },
+    onTransitionEnd(listener: (completed: boolean) => void) {
+      transitionListeners.add(listener)
+      return () => { transitionListeners.delete(listener) }
     },
     look(yaw: number, pitch: number) {
       cancel()
@@ -59,12 +79,21 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       camera.quaternion.setFromEuler(attitude)
       direction.set(0, 0, -1).applyQuaternion(camera.quaternion)
       controls.target.copy(camera.position).addScaledVector(direction, distance)
+      controls.update()
     },
     travel(forward: number, sideways = 0, vertical = 0, fraction = 1) {
       cancel()
       camera.getWorldDirection(direction)
-      if (!free) direction.y = 0
-      direction.normalize()
+      direction.y = 0
+      if (direction.lengthSq() < 1e-6) {
+        direction.set(0, 0, -1).applyQuaternion(camera.quaternion)
+        direction.y = 0
+      }
+      if (direction.lengthSq() < 1e-6) {
+        direction.set(0, 0, -1)
+      } else {
+        direction.normalize()
+      }
       lateral.crossVectors(direction, camera.up).normalize()
       displacement.copy(direction).multiplyScalar(forward).addScaledVector(lateral, sideways)
       screenUp.set(0, 1, 0).applyQuaternion(camera.quaternion)
@@ -72,9 +101,10 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       displacement.clampLength(0, 1).multiplyScalar(T.MathUtils.clamp(controls.getDistance() * .07, .008, .25) * fraction)
       camera.position.add(displacement)
       controls.target.add(displacement)
-      if (!free) controls.update()
+      controls.update()
     },
     frame(view: CameraView, scale = 1, center = new T.Vector3(0, .102, 0), immediate = false) {
+      if (transitioning) finishTransition(false)
       aim.copy(center)
       destination.copy(aim).addScaledVector(cameraVectors[view], scale * aspectScale(camera.aspect))
       if (immediate) {
@@ -87,6 +117,7 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       transitioning = true
     },
     focusAt(center: readonly [number, number, number], dir: readonly [number, number, number], distance: number, immediate = false) {
+      if (transitioning) finishTransition(false)
       aim.set(center[0], center[1], center[2])
       direction.set(dir[0], dir[1], dir[2]).normalize()
       destination.copy(aim).addScaledVector(direction, distance * aspectScale(camera.aspect))
@@ -121,13 +152,12 @@ export function makeCamera(canvas: HTMLCanvasElement) {
       camera.position.lerp(destination, t)
       controls.target.lerp(aim, t)
       if (camera.position.distanceToSquared(destination) + controls.target.distanceToSquared(aim) < .000001) {
-        transitioning = false
-      }
-      if (free) {
-        camera.lookAt(controls.target)
-        return true
+        camera.position.copy(destination)
+        controls.target.copy(aim)
+        finishTransition(true)
       }
       controls.update()
+      return transitioning
     },
   }
 }

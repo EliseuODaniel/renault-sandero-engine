@@ -10,7 +10,7 @@ export const specification = {
   stroke: mm(84.1),
   compressionRatio: 12,
   rpmLimit: 6500, // Simulator range, not a verified ECU fuel-cut point.
-  idleRpm: 950,
+  idleRpm: 950, // Marcha lenta com A/C ligado (nominal quente sem A/C: ~830–850 rpm).
   initialTiming: 5,
   peakPowerRpm: 6300,
   manualPowerRpm: 6250,

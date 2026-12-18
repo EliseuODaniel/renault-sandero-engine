@@ -25,7 +25,7 @@ export const levelMeta: Record<ExplorationLevel, { short: string, scale: string,
     short: '3 · Cilindro',
     scale: 'Micro',
     title: 'Dentro do cilindro',
-    hint: 'Válvulas, injeção de gasolina, centelha, fumaça e peças',
+    hint: 'Válvulas, injeção flex (gasolina/etanol), centelha, fumaça e peças',
   },
 }
 
@@ -81,7 +81,7 @@ export const storyChapters: readonly StoryChapter[] = [
     shortTitle: '1. O carro todo',
     title: 'Visão geral: onde cada sistema fica no Sandero 1.0 SCe',
     narrative:
-      'Começamos pelo macro: o motor 3 cilindros fica na dianteira com bateria, filtro de ar e câmbio à direita (lado do motorista), reservatórios à esquerda (passageiro) e tanque de 50 L e escapamento sob o assoalho.',
+      'Começamos pelo macro (convenção automotiva: LE = lado motorista, LD = lado passageiro; de frente para o capô, os lados invertem): o motor 3 cilindros fica na dianteira com bateria, filtro de ar e câmbio no LE (motorista), reservatórios no LD (passageiro) e tanque de 50 L e escapamento sob o assoalho.',
     nextBridge: 'Próximo passo: dar a partida elétrica pela bateria de 12 V.',
     target: {
       mode: 'assembly',
@@ -98,8 +98,8 @@ export const storyChapters: readonly StoryChapter[] = [
     shortTitle: '2. Partida 12 V',
     title: 'Da chave ao arranque: acordando o motor',
     narrative:
-      'A bateria de 12 V (à direita do cofre) envia corrente ao motor de partida. O pinhão engrena no volante do motor e inicia o giro do virabrequim.',
-    nextBridge: 'Próximo passo: trazer gasolina pressurizada do tanque até os injetores.',
+      'A bateria de 12 V (no LE — lado motorista; à direita de quem olha de frente para o capô) envia corrente ao motor de partida. O pinhão engrena no volante do motor e inicia o giro do virabrequim.',
+    nextBridge: 'Próximo passo: trazer combustível pressurizado (gasolina ou etanol) do tanque até os injetores.',
     target: {
       mode: 'xray',
       vehicleScope: true,
@@ -113,10 +113,10 @@ export const storyChapters: readonly StoryChapter[] = [
     id: 'fuel-path',
     number: 3,
     level: 'car',
-    shortTitle: '3. Gasolina e ar',
+    shortTitle: '3. Combustível e ar',
     title: 'Do tanque de 50 L até a flauta dos injetores',
     narrative:
-      'A bomba elétrica envia gasolina pelo tubo dourado até a flauta sobre o motor, enquanto o ar filtrado entra pelo lado direito em direção ao coletor de admissão.',
+      'A bomba elétrica envia combustível (gasolina ou etanol) pelo tubo dourado até a flauta sobre o motor, enquanto o ar filtrado entra pelo LE (lado motorista) em direção ao coletor de admissão.',
     nextBridge: 'Próximo passo: aproximar para o motor sem carcaça e ver as peças internas em movimento.',
     target: {
       mode: 'xray',
@@ -151,9 +151,9 @@ export const storyChapters: readonly StoryChapter[] = [
     number: 5,
     level: 'cylinder',
     shortTitle: '5. Admissão e queima',
-    title: 'Dentro do cilindro: válvulas de admissão, gasolina e centelha',
+    title: 'Dentro do cilindro: válvulas de admissão, combustível e centelha',
     narrative:
-      'No corte didático 3D do Cilindro 1, a válvula de admissão abre para a entrada da mistura azul-ciano com gasolina, o pistão comprime a 12:1 e a vela dispara a centelha que gera a chama laranja.',
+      'No corte didático 3D do Cilindro 1, a válvula de admissão abre para a entrada da mistura azul-ciano (ar + gasolina ou etanol), o pistão comprime a 12:1 e a vela dispara a centelha que gera a chama laranja.',
     nextBridge: 'Próximo passo: observar a lubrificação a óleo e a válvula de escape liberando a fumaça.',
     deepGuide: { lesson: 'cycle', label: 'Aprofundar: Ciclo de um cilindro' },
     target: {
@@ -195,7 +195,7 @@ export const storyChapters: readonly StoryChapter[] = [
     shortTitle: '7. Câmbio e Ré',
     title: 'Multiplicando torque: as 5 marchas e a 3ª engrenagem da Ré',
     narrative:
-      'À direita do motor, a embreagem acopla o volante ao câmbio JH3. De 1ª a 5ª atuam 2 engrenagens sincronizadas; na Ré entra uma 3ª engrenagem intermediária que inverte o giro das rodas.',
+      'No LE (lado motorista) do motor, a embreagem acopla o volante ao câmbio JH3. De 1ª a 5ª atuam 2 engrenagens sincronizadas; na Ré entra uma 3ª engrenagem intermediária que inverte o giro das rodas.',
     nextBridge: 'Próximo passo: unir todos os sistemas do carro funcionando juntos em Raio X.',
     deepGuide: { lesson: 'gearbox', label: 'Aprofundar: Câmbio e marchas' },
     target: {
@@ -212,9 +212,9 @@ export const storyChapters: readonly StoryChapter[] = [
     number: 8,
     level: 'car',
     shortTitle: '8. Tudo em movimento',
-    title: 'Síntese completa: gasolina vira fumaça no escape e giro nas rodas',
+    title: 'Síntese completa: combustível vira fumaça no escape e giro nas rodas',
     narrative:
-      'Em Raio X completo, acompanhe todo o percurso ao mesmo tempo: gasolina vindo do tanque de 50 L, ar entrando na dianteira, arrefecimento no radiador e fumaça saindo pela ponteira traseira.',
+      'Em Raio X completo, acompanhe todo o percurso ao mesmo tempo: combustível flex vindo do tanque de 50 L, ar entrando na dianteira, arrefecimento no radiador e fumaça saindo pela ponteira traseira.',
     nextBridge: 'História concluída! Você pode rever qualquer capítulo ou clicar em Exploração livre.',
     deepGuide: { lesson: 'drive', label: 'Aprofundar: Da partida ao movimento' },
     target: {
@@ -292,7 +292,7 @@ export function buildContextualStoryNote(params: {
     return `${runningState} (${fuelName}) · Câmbio em ${spec.label}: ${spec.summary}`
   }
   if (options.vehicleScope && options.vehicleView === 'fuel') {
-    return `${runningState} · Gasolina fluindo do tanque de 50 L até a flauta dos 3 injetores.`
+    return `${runningState} (${fuelName}) · Combustível (${fuelName}) fluindo do tanque de 50 L até a flauta dos 3 injetores.`
   }
   if (options.stripHousing) {
     return `${runningState} (${fuelName}) · Carcaças ocultas para destacar apenas as peças internas em movimento.`

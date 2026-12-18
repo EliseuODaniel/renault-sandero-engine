@@ -3,6 +3,7 @@ import {
   computeClusterTelemetry,
   computeExteriorLights,
   computeWiperAngles,
+  defaultWheelStyle,
   paintOrder,
   sanderoPaints,
 } from '../engine/specifications/sandero-trim'
@@ -14,6 +15,7 @@ describe('Renault Sandero 1.0 SCe 2018 trim, lighting, wipers, and cockpit clust
     expect(sanderoPaints['prata-etoile'].finish).toBe('Metálica')
     expect(sanderoPaints['vermelho-vivo'].code).toBe('727')
     expect(sanderoPaints['preto-nacre'].code).toBe('676')
+    expect(defaultWheelStyle).toBe('vibe')
   })
 
   it('couples reverse light to gear R and disables it when Fuse F15 is blown', () => {

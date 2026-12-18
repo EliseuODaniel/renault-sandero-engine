@@ -65,7 +65,7 @@ export const vehicleSystems = {
   },
   washer: {
     label: 'Lavador do para-brisa',
-    route: 'Bateria → Fusível F15 (15 A) → bomba bidirecional sob a churrasqueira → válvula desviadora → mangueiras → esguichos',
+    route: 'Bateria → Fusível F17 / F25 (15 A, confirme o pictograma no verso da tampa do painel) → bomba bidirecional sob a churrasqueira → válvula desviadora → mangueiras → esguichos',
     parts: ['battery', 'washerFuse', 'washerTank', 'washerPump', 'washerLines', 'washerNozzles'],
   },
 } as const satisfies Record<string, System>

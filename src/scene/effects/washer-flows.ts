@@ -224,7 +224,9 @@ export function createWasherFlows(scene: T.Scene) {
 
   return {
     update(angle: number, options: SceneOptions, timeSec: number, camera?: T.Camera) {
-      const visible = Boolean(options.vehicleScope && options.vehicleView === 'washer' && !options.guideVisual)
+      const visible = Boolean(
+        options.vehicleScope && options.vehicleView === 'washer' && !options.guideVisual && options.systemFlows !== false,
+      )
       group.visible = visible
       if (!visible) return
 

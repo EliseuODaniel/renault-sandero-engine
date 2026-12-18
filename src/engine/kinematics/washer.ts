@@ -36,12 +36,12 @@ export const washerFaults: Record<WasherFault, WasherFaultGuide> = {
   },
   fuse: {
     id: 'fuse',
-    short: '1. Fusível F15',
-    callout: 'Fusível F15 queimado',
-    title: 'Fusível F15 (15 A azul) queimado',
-    symptom: 'Silêncio total ao acionar a alavanca (nem frente nem trás fazem barulho). Dica rápida: no Sandero 2018, o F15 também protege a luz de ré!',
+    short: '1. Fusível F17/F25',
+    callout: 'Fusível F17 / F25 queimado',
+    title: 'Fusível F17 / F25 (15 A azul) queimado',
+    symptom: 'Silêncio total ao acionar a alavanca (nem frente nem trás fazem barulho). Dica rápida: no Sandero II 2018 (B52), o fusível F17 / F25 (15 A, conforme lote/chicote) também pode proteger a luz de ré — confirme o pictograma no verso da tampa do painel.',
     makesSound: false,
-    howToTest: 'Engate a ré com a ignição ligada e veja se a luz de ré acende. Abra a tampa da caixa de fusíveis na lateral esquerda do painel (porta do motorista) e inspecione o fusível F15 de 15 A (azul).',
+    howToTest: 'Engate a ré com a ignição ligada e veja se a luz de ré acende. Abra a tampa da caixa de fusíveis na lateral esquerda do painel (porta do motorista), confirme o pictograma no verso da tampa do painel e inspecione o fusível F17 / F25 de 15 A (azul).',
     howToFix: 'Substitua por outro fusível lâmina de 15 A (nunca coloque amperagem maior). Se queimar de novo na hora, o motor da bomba está em curto e precisa ser trocado.',
     faultPart: 'washerFuse',
   },
@@ -50,7 +50,7 @@ export const washerFaults: Record<WasherFault, WasherFaultGuide> = {
     short: '2. Conector 12 V',
     callout: 'Conector 12 V oxidado',
     title: 'Conector 2 pinos oxidado ou fio rompido',
-    symptom: 'Silêncio total na bomba, mas o fusível F15 está bom e a luz de ré funciona normalmente.',
+    symptom: 'Silêncio total na bomba, mas o fusível F17 / F25 (15 A) está bom e a luz de ré funciona normalmente.',
     makesSound: false,
     howToTest: 'Acesse a bomba sob a churrasqueira (lado do passageiro / parabarro direito), solte o plugue de 2 pinos e meça com multímetro ou lâmpada de teste enquanto alguém puxa a alavanca (deve dar ~12 V).',
     howToFix: 'Aplique limpa-contato nos terminais do plugue e da bomba, raspe o zinabre/oxidação verde com lixa fina e reconecte firme. Se não chegar 12 V com fusível bom, verifique o fio sob a churrasqueira ou a chave de seta.',
@@ -94,9 +94,9 @@ export const washerFaults: Record<WasherFault, WasherFaultGuide> = {
 export type WasherSimulation = {
   command: WasherCommand
   fault: WasherFault
-  /** 12 V leaving battery toward Fuse F15 */
+  /** 12 V leaving battery toward Fuse F17 / F25 (15 A) */
   batteryFeedActive: boolean
-  /** 12 V passing through Fuse F15 */
+  /** 12 V passing through Fuse F17 / F25 (15 A) */
   fuseOutputActive: boolean
   /** 12 V reaching the 2-pin pump motor connector */
   connectorActive: boolean
@@ -153,7 +153,7 @@ export function washerState(
   const voltageText = !active
     ? '0 V (alavanca em repouso)'
     : fault === 'fuse'
-      ? '0 V após F15 (fusível aberto)'
+      ? '0 V após F17 / F25 (fusível aberto)'
       : fault === 'connector'
         ? '0 V no plugue (mau contato)'
         : polarity === 1

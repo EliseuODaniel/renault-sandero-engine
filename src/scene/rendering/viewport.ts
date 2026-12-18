@@ -1,9 +1,9 @@
 import * as T from 'three'
-import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js'
-import { RenderPass } from 'three/addons/postprocessing/RenderPass.js'
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js'
-import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js'
-import { OutputPass } from 'three/addons/postprocessing/OutputPass.js'
+import type { HighQualityComposer } from './postprocessing'
+import { applySelectiveGhosting, createGhostMaterial } from './visibility-rules'
+import { createAnnotations3D, type Annotation3DTarget } from './annotations-3d'
+import { createFaultOverlay3D } from '../effects/fault-overlay-3d'
+import { createCameraDirector } from '../camera/director'
 import { Assembly, type Part } from '../../engine/components/assembly'
 import { buildLower } from '../../engine/components/lower'
 import { buildHead } from '../../engine/components/head'
@@ -27,7 +27,7 @@ import { createWasherFlows } from '../effects/washer-flows'
 import { createLubrication } from '../effects/lubrication'
 import { createGases } from '../effects/gases'
 import { makeCamera } from '../camera/orbit'
-import { showsOil, defaultNavigation, defaultCarLayers, type GuideMotion, type Navigation, type SceneOptions } from '../view'
+import { showsOil, defaultCarLayers, type CameraFocus, type GuideMotion, type SceneOptions } from '../view'
 
 type Frame = { state: EngineState, timing: Timing, options: SceneOptions, motion?: GuideMotion }
 type Callbacks = {
@@ -35,11 +35,12 @@ type Callbacks = {
   frame: () => Frame
   parts: (parts: PartInfo[]) => void
   select: (id: string) => void
+  resetView?: () => void
   status: (state: 'ready' | 'lost') => void
 }
 
 export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callbacks: Callbacks) {
-  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' })
+  const renderer = new T.WebGLRenderer({ antialias: true, alpha: true, stencil: true, powerPreference: 'high-performance' })
   renderer.setClearColor(0x000000, 0)
   renderer.localClippingEnabled = true
   renderer.outputColorSpace = T.SRGBColorSpace
@@ -60,7 +61,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const hoverTitle = document.createElement('strong')
   const hoverRole = document.createElement('span')
   const hoverHint = document.createElement('small')
-  hoverHint.textContent = 'Clique para inspecionar · 2× focar'
+  hoverHint.textContent = 'Clique: inspecionar · 2×: focar'
   hoverTip.append(hoverTitle, hoverRole, hoverHint)
   labelLayer.append(hoverTip)
   const anchor = new T.Vector3()
@@ -71,10 +72,9 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
 
   const scene = new T.Scene()
   const rig = makeCamera(canvas)
+  const director = createCameraDirector(rig)
   const { camera, controls } = rig
-  let navigation: Navigation = defaultNavigation
-  rig.navigate(navigation)
-  canvas.dataset.navigation = navigation
+  canvas.dataset.navigation = 'orbit'
   const held = new Set<string>()
   const movementKeys = 'wasdqe'
   const rotationKeys = new Set(['arrowleft', 'arrowright', 'arrowup', 'arrowdown'])
@@ -86,21 +86,24 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     rig.look(yaw, pitch)
     needsRender = true
   }
-  const navigate = (mode: Navigation) => {
-    held.clear()
-    clearHover()
-    navigation = mode
-    rig.navigate(mode)
-    canvas.dataset.navigation = mode
+  const preventContextMenu = (event: MouseEvent) => {
+    event.preventDefault()
   }
-  function keyboardTravel(event: KeyboardEvent) {
-    const key = event.key.toLowerCase()
+  function globalKeydown(event: KeyboardEvent) {
     if (event.altKey || event.ctrlKey || event.metaKey) return
+    const target = event.target as HTMLElement | null
+    const tag = target?.tagName
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target?.isContentEditable) return
+    if (document.querySelector('[role="dialog"]')) return
+    const key = event.key.toLowerCase()
     if (key === 'f') {
+      event.preventDefault()
       focusPart(index.get(callbacks.frame().options.selected))
       return
     }
     if (rotationKeys.has(key)) {
+      const role = target?.getAttribute('role')
+      if (tag === 'BUTTON' || role === 'tab' || role === 'slider') return
       event.preventDefault()
       if (!held.has(key)) look(.035 * (+(key === 'arrowleft') - +(key === 'arrowright')),
         .035 * (+(key === 'arrowup') - +(key === 'arrowdown')))
@@ -114,9 +117,10 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   }
   const releaseKey = (event: KeyboardEvent) => held.delete(event.key.toLowerCase())
   const releaseKeys = () => held.clear()
-  canvas.addEventListener('keydown', keyboardTravel)
-  canvas.addEventListener('keyup', releaseKey)
+  canvas.addEventListener('contextmenu', preventContextMenu)
   canvas.addEventListener('blur', releaseKeys)
+  window.addEventListener('keydown', globalKeydown)
+  window.addEventListener('keyup', releaseKey)
   window.addEventListener('blur', releaseKeys)
   const studio = addStudio(scene, renderer)
   const engine = new Assembly()
@@ -133,6 +137,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   const washerFlows = createWasherFlows(scene)
   const oil = createLubrication(scene)
   const fuel = createFuelSpray(scene)
+  const faultOverlay = createFaultOverlay3D(scene)
+  const ghostMat = createGhostMaterial()
   const inspectable = engine.parts.filter(p => p.section !== 'cap' || p.info.kind === 'chamber')
   callbacks.parts(inspectable.map(p => p.info))
   const index = new Map(engine.parts.map(p => [p.info.id, p]))
@@ -158,22 +164,22 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     needsRender = true
   })
 
-  let pipeline: { composer: EffectComposer, dispose: () => void } | undefined
-  function highQuality() {
-    if (pipeline) return pipeline
-    // A float render target keeps emissive light above the bloom threshold.
-    const composer = new EffectComposer(renderer, new T.WebGLRenderTarget(1, 1, { type: T.HalfFloatType, samples: 2 }))
-    const render = new RenderPass(scene, camera)
-    const occlusion = new GTAOPass(scene, camera, 1, 1)
-    occlusion.updateGtaoMaterial({ radius: .018, thickness: .012, distanceFallOff: .6, samples: 8 })
-    const bloom = new UnrealBloomPass(new T.Vector2(1, 1), .12, .32, 1.18)
-    const output = new OutputPass()
-    for (const pass of [render, occlusion, bloom, output]) composer.addPass(pass)
-    pipeline = { composer, dispose: () => {
-      for (const pass of [render, occlusion, bloom, output]) pass.dispose()
-      composer.dispose()
-    } }
-    return pipeline
+  let pipeline: HighQualityComposer | undefined
+  let loadingPipeline = false
+  let disposed = false
+  function ensureHighQuality() {
+    if (pipeline || loadingPipeline || disposed) return
+    loadingPipeline = true
+    void import('./postprocessing').then(({ createHighQualityComposer }) => {
+      loadingPipeline = false
+      if (disposed) return
+      pipeline = createHighQualityComposer(renderer, scene, camera, width, height)
+      pipeline.composer.setPixelRatio(ratio)
+      pipeline.setSize(width, height)
+      needsRender = true
+    }).catch(() => {
+      loadingPipeline = false
+    })
   }
 
   const labelTargets = ['piston-1', 'piston-2', 'piston-3', 'crank', 'intakecam', 'chain', 'manifold', 'cover', 'rail',
@@ -181,17 +187,24 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     'fuelPump', 'coldStart', 'battery', 'starter', 'ecu', 'clutch', 'transmission', 'gearShifter', 'muffler',
     'washerTank', 'washerPump', 'washerFuse', 'washerNozzles', 'carBody', 'carEngineBay', 'carInterior', 'carWheels',
     'brakeBooster', 'absModule', 'frontBrakes', 'rearBrakes', 'frontSuspension', 'rearSuspension', 'steeringSystem']
-  const labels = labelTargets.flatMap(id => {
+  const labelParts = labelTargets.flatMap(id => {
     const part = index.get(id)
-    if (!part) return []
-    const element = document.createElement('button')
-    element.className = 'part-tag'
-    element.textContent = part.info.name
-    element.addEventListener('click', () => callbacks.select(id))
-    element.hidden = true
-    labelLayer.append(element)
-    return [{ part, element }]
+    return part ? [part] : []
   })
+  const annotations = createAnnotations3D(labelLayer, 6)
+  const annotationVectors = Array.from({ length: 6 }, () => new T.Vector3())
+  const annotationCandidates: { part: Part, distSq: number, priority: number }[] = []
+  const annotationTargets: Annotation3DTarget[] = []
+  const camWorldPos = new T.Vector3()
+  const faultCenter = new T.Vector3()
+  function getPartCenter(kind: PartKind): T.Vector3 | null {
+    const part = engine.parts.find(p => p.info.kind === kind && p.root.visible && p.section !== 'cap')
+      ?? engine.parts.find(p => p.info.kind === kind && p.root.visible)
+    if (!part) return null
+    partBounds.setFromObject(part.root)
+    if (partBounds.isEmpty()) return null
+    return partBounds.getCenter(faultCenter)
+  }
 
   const ray = new T.Raycaster()
   const coords = new T.Vector2()
@@ -296,7 +309,12 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     rig.focus(partBounds, callbacks.frame().options.camera)
   }
   function doubleClick(event: MouseEvent) {
-    focusPart(pick(event)?.userData.owner as Part | undefined)
+    const part = pick(event)?.userData.owner as Part | undefined
+    if (part?.root.visible) {
+      focusPart(part)
+      return
+    }
+    callbacks.resetView?.()
   }
   canvas.addEventListener('pointermove', pointerMove)
   canvas.addEventListener('pointerleave', clearHover)
@@ -490,6 +508,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         if (root.visible) visibleMeshes.push(object)
       })
     }
+    applySelectiveGhosting(engine.parts, options.ghostParts, options.highlightParts, ghostMat)
   }
 
   let width = 1, height = 1, ratio = 1, adaptive = 1.5, quality: SceneOptions['quality'] = 'auto'
@@ -503,7 +522,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     renderer.setSize(width, height, false)
     if (pipeline) {
       pipeline.composer.setPixelRatio(ratio)
-      pipeline.composer.setSize(width, height)
+      pipeline.setSize(width, height)
     }
   }
   const observer = new ResizeObserver(resize)
@@ -552,11 +571,15 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       quality = options.quality
       renderer.shadowMap.enabled = quality !== 'low'
       needsShadow = true
-      if (quality === 'high') highQuality()
+      if (quality === 'high') ensureHighQuality()
       resize()
     }
     average += (elapsed - average) * .04
-    if (++frames % 100 === 0 && quality === 'auto' && window.devicePixelRatio > 1) {
+    frames++
+    if (frames === 75 && quality === 'auto' && window.devicePixelRatio > 1 && width < 900 && average > 1 / 48 && adaptive > 1) {
+      adaptive = 1
+      resize()
+    } else if (frames % 100 === 0 && quality === 'auto' && window.devicePixelRatio > 1) {
       const target = average > .024 ? 1 : average < .017 ? 1.5 : adaptive
       if (target !== adaptive) { adaptive = target; resize() }
     }
@@ -574,6 +597,9 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       || previous.paint !== options.paint || previous.wheelStyle !== options.wheelStyle
       || previous.headlights !== options.headlights || previous.hazardLights !== options.hazardLights
       || previous.wipersActive !== options.wipersActive
+      || previous.ghostParts !== options.ghostParts
+      || previous.highlightParts !== options.highlightParts
+      || previous.activeFault !== options.activeFault
       || previous.guideVisual?.stepIndex !== options.guideVisual?.stepIndex
       || !!previous.guideVisual !== !!options.guideVisual
     if (previous != null && previous.paint !== options.paint) {
@@ -647,7 +673,7 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       || (options.vehicleScope && previous.vehicleView !== options.vehicleView)
       || (mode === 'flow' && (previous.camera !== options.camera || previous.cylinder !== options.cylinder))
       || ((mode === 'combustion' || mode === 'injection') && previous.cylinder !== options.cylinder)) {
-      controls.maxDistance = options.vehicleScope || mode === 'isolated' ? 13 : 2.8
+      controls.maxDistance = options.vehicleScope || mode === 'isolated' ? 13 : 3.2
       const initialFrame = previous == null
       const userChangedPreset = previous != null && previous.camera !== options.camera
         && previous.guideVisual?.stepIndex === options.guideVisual?.stepIndex
@@ -691,7 +717,8 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
         rig.frame(options.camera, separated ? 1.77 : 1.16, new T.Vector3(0, separated ? .146 : .122, 0), initialFrame)
       }
     }
-    needsRender ||= needsShadow || washerAnimating || hingeAnimating || brakesAnimating || chassisAnimating || previous !== options || currentMotion.entering
+    const faultAnimating = Boolean(options.activeFault && options.activeFault.partKinds.length > 0)
+    needsRender ||= needsShadow || washerAnimating || hingeAnimating || brakesAnimating || chassisAnimating || faultAnimating || previous !== options || currentMotion.entering
       || (currentMotion.shiftProgress != null && currentMotion.shiftProgress < 1)
     previous = options
     studio.platform.visible = !options.vehicleScope && mode !== 'exploded' && mode !== 'isolated' && mode !== 'injection'
@@ -735,59 +762,43 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
       Boolean(options.oilHighlight || oilSystem), state, options.didactic ? options.cylinder : options.stripHousing ? 0 : undefined)
     gases.update(state, timing, options, ratio)
     fuel.update(state, timing, options, ratio)
+    faultOverlay.update(options.activeFault, getPartCenter, now / 1000, camera)
     camera.updateMatrixWorld()
     if (hovered && outline.visible) outline.matrix.copy(hovered.matrixWorld)
-    const candidates: { element: HTMLButtonElement, x: number, y: number, z: number, selected: boolean, w: number, h: number }[] = []
-    for (const { part, element } of labels) {
-      const eligible = options.labels && part.root.visible && !(mode === 'assembly' && !part.exterior)
-      if (!eligible) {
-        element.hidden = true
-        continue
+    if (options.labels) {
+      camera.getWorldPosition(camWorldPos)
+      annotationCandidates.length = 0
+      const faultKinds = options.activeFault?.partKinds
+      for (let i = 0; i < labelParts.length; i++) {
+        const part = labelParts[i]
+        if (!part.root.visible || (mode === 'assembly' && !part.exterior)) continue
+        bounds.setFromObject(part.root)
+        if (bounds.isEmpty()) continue
+        bounds.getCenter(labelPoint)
+        const isSelected = part.info.id === options.selected
+        const isFault = Boolean(faultKinds?.includes(part.info.kind))
+        const priority = isSelected ? 0 : isFault ? 1 : 2
+        annotationCandidates.push({ part, distSq: labelPoint.distanceToSquared(camWorldPos), priority })
       }
-      bounds.setFromObject(part.root).getCenter(labelPoint).project(camera)
-      const isSelected = part.info.id === options.selected
-      element.classList.toggle('is-selected', isSelected)
-      if (labelPoint.z > 1 || Math.abs(labelPoint.x) > .88 || Math.abs(labelPoint.y) > .86) {
-        element.hidden = true
-        continue
+      annotationCandidates.sort((a, b) => (a.priority !== b.priority ? a.priority - b.priority : a.distSq - b.distSq))
+      annotationTargets.length = 0
+      const limit = Math.min(annotationCandidates.length, annotationVectors.length)
+      for (let i = 0; i < limit; i++) {
+        const { part, priority } = annotationCandidates[i]
+        const pos = annotationVectors[i]
+        bounds.setFromObject(part.root).getCenter(pos)
+        const isFault = priority === 1
+        annotationTargets.push({
+          id: part.info.id,
+          label: part.info.name,
+          position: pos,
+          active: part.info.id === options.selected,
+          severity: isFault ? options.activeFault?.severity : 'info',
+        })
       }
-      const sx = (labelPoint.x + 1) * width / 2
-      const sy = (1 - labelPoint.y) * height / 2
-      // Avoid top/bottom HUD chrome strips so 3D annotations stay crisp over the model.
-      if (sy < 54 || sy > height - 64) {
-        element.hidden = true
-        continue
-      }
-      const approxW = Math.min(210, Math.max(66, (element.textContent?.length ?? 8) * 6.8 + 18))
-      candidates.push({ element, x: sx, y: sy, z: labelPoint.z, selected: isSelected, w: approxW, h: 26 })
-    }
-    candidates.sort((a, b) => (a.selected !== b.selected ? (a.selected ? -1 : 1) : a.z - b.z))
-    const placed: [number, number, number, number][] = []
-    const pad = 6
-    for (const item of candidates) {
-      const halfW = item.w / 2 + pad
-      const halfH = item.h / 2 + pad
-      let x = item.x
-      let y = item.y
-      let collides = placed.some(([x1, y1, x2, y2]) => x + halfW > x1 && x - halfW < x2 && y + halfH > y1 && y - halfH < y2)
-      if (collides) {
-        for (const dy of [-28, 28]) {
-          const ny = y + dy
-          if (ny < 56 || ny > height - 66) continue
-          if (!placed.some(([x1, y1, x2, y2]) => x + halfW > x1 && x - halfW < x2 && ny + halfH > y1 && ny - halfH < y2)) {
-            y = ny
-            collides = false
-            break
-          }
-        }
-      }
-      if (collides && !item.selected) {
-        item.element.hidden = true
-        continue
-      }
-      item.element.hidden = false
-      item.element.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px) translate(-50%, -50%)`
-      placed.push([x - halfW, y - halfH, x + halfW, y + halfH])
+      annotations.update(annotationTargets, camera, width, height, ray, visibleMeshes)
+    } else {
+      annotations.clear()
     }
     if (quality === 'high' && pipeline) pipeline.composer.render()
     else renderer.render(scene, camera)
@@ -796,14 +807,17 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
   callbacks.status('ready')
 
   function dispose() {
+    disposed = true
     offSanderoLoaded()
+    director.cancel()
     cancelAnimationFrame(frameId)
     observer.disconnect()
     controls.removeEventListener('change', cameraChanged)
     controls.dispose()
-    canvas.removeEventListener('keydown', keyboardTravel)
-    canvas.removeEventListener('keyup', releaseKey)
+    canvas.removeEventListener('contextmenu', preventContextMenu)
     canvas.removeEventListener('blur', releaseKeys)
+    window.removeEventListener('keydown', globalKeydown)
+    window.removeEventListener('keyup', releaseKey)
     window.removeEventListener('blur', releaseKeys)
     canvas.removeEventListener('pointercancel', cancelPointer)
     canvas.removeEventListener('lostpointercapture', cancelPointer)
@@ -816,7 +830,9 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     canvas.removeEventListener('webglcontextrestored', restored)
     marker.remove()
     hoverTip.remove()
-    for (const label of labels) label.element.remove()
+    annotations.dispose()
+    faultOverlay.dispose()
+    ghostMat.dispose()
     const geometries = new Set<T.BufferGeometry>([emptyOutline])
     const materials = new Set<T.Material>([...originals.values(), ...variants.values()])
     const textures = new Set<T.Texture>([engine.material.texture])
@@ -841,5 +857,9 @@ export function mountViewport(host: HTMLElement, labelLayer: HTMLElement, callba
     renderer.dispose()
     canvas.remove()
   }
-  return { dispose, look, navigate, focusSelected: () => focusPart(index.get(callbacks.frame().options.selected)) }
+  const flyTo = (focus: CameraFocus, immediate?: boolean) => {
+    needsRender = true
+    return director.flyTo(focus, immediate)
+  }
+  return { dispose, look, focusSelected: () => focusPart(index.get(callbacks.frame().options.selected)), flyTo }
 }

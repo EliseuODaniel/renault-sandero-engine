@@ -7,7 +7,16 @@ export default defineConfig({
   test: { include: ['src/tests/**/*.test.ts'] },
   build: {
     rollupOptions: {
-      output: { manualChunks: (id) => id.includes('/three/') ? 'three' : undefined },
+      output: {
+        manualChunks: (id) => {
+          if (id.includes('/three/examples/jsm/postprocessing/')) return 'three-postfx'
+          if (id.includes('/three/')) return 'three'
+          if (id.includes('/src/data/reference/')) return 'data-reference'
+          if (id.includes('/src/data/diagnostics/') || id.includes('/src/data/guides/')) return 'data-diagnostics'
+          if (id.includes('/src/data/learning/')) return 'data-learning'
+          return undefined
+        },
+      },
     },
   },
 })

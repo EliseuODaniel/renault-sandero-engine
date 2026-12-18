@@ -363,48 +363,47 @@ test('explora os sistemas do Sandero, inspeciona a bomba e retorna ao motor', as
   expect(errors).toEqual([])
 })
 
-test('voa em modo Drone e gira a câmera com setas e arraste do mouse', async ({ page }) => {
+test('navega em modo unificado com arraste, pan, teclado, foco e reset', async ({ page }) => {
   await page.getByRole('button', { name: '1 · Carro', exact: true }).click()
   const canvas = page.getByLabel('Modelo tridimensional do motor Renault')
   const navigation = page.getByRole('group', { name: 'Navegação da câmera' })
-  await expect(navigation.getByRole('button')).toHaveText(['Drone', 'Girar', 'Focar peça'])
-  await expect(navigation.getByRole('button', { name: 'Drone' })).toHaveAttribute('aria-pressed', 'true')
-  await expect(canvas).toHaveAttribute('data-navigation', 'walk')
-  await navigation.getByRole('button', { name: 'Girar' }).click()
+  await expect(navigation.getByRole('button')).toHaveText(['Focar peça'])
+  await expect(page.getByRole('button', { name: 'Drone', exact: true })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Girar', exact: true })).toHaveCount(0)
   await expect(canvas).toHaveAttribute('data-navigation', 'orbit')
-  await page.getByRole('combobox', { name: 'Posição da câmera' }).selectOption('top')
-  await navigation.getByRole('button', { name: 'Drone' }).click()
-  await expect(canvas).toBeFocused()
-  const previous = await canvas.screenshot()
-  await page.getByRole('button', { name: 'Olhar para a direita' }).click()
-  expect(await canvas.screenshot()).not.toEqual(previous)
-  const afterTurningRight = await canvas.screenshot()
-  await page.getByRole('button', { name: 'Olhar para a esquerda' }).click()
-  expect(await canvas.screenshot()).not.toEqual(afterTurningRight)
-  await canvas.press('q')
-  await canvas.press('d')
-  await expect(canvas).toHaveAttribute('data-navigation', 'walk')
+
+  const area = (await canvas.boundingBox())!
+  await page.mouse.move(area.x + area.width * .55, area.y + area.height * .45)
+  const beforeOrbit = await canvas.screenshot()
+  await page.mouse.down({ button: 'left' })
+  await page.mouse.move(area.x + area.width * .68, area.y + area.height * .52, { steps: 5 })
+  await page.mouse.up({ button: 'left' })
+  await page.waitForTimeout(150)
+  const afterOrbit = await canvas.screenshot()
+  expect(afterOrbit).not.toEqual(beforeOrbit)
+
+  await page.mouse.move(area.x + area.width * .55, area.y + area.height * .45)
+  await page.mouse.down({ button: 'right' })
+  await page.mouse.move(area.x + area.width * .44, area.y + area.height * .38, { steps: 5 })
+  await page.mouse.up({ button: 'right' })
+  await page.waitForTimeout(150)
+  const afterPan = await canvas.screenshot()
+  expect(afterPan).not.toEqual(afterOrbit)
+
   const beforeKeys = await canvas.screenshot()
+  await page.keyboard.press('w')
+  await page.keyboard.press('d')
   await page.keyboard.press('ArrowRight')
-  await page.keyboard.press('ArrowDown')
+  await page.waitForTimeout(150)
   const afterKeys = await canvas.screenshot()
   expect(afterKeys).not.toEqual(beforeKeys)
-  const area = (await canvas.boundingBox())!
-  await page.mouse.move(area.x + area.width * .57, area.y + area.height * .4)
-  const beforeDrag = await canvas.screenshot()
-  await page.mouse.down()
-  await page.mouse.move(area.x + area.width * .67, area.y + area.height * .48, { steps: 4 })
-  await page.mouse.up()
-  expect(await canvas.screenshot()).not.toEqual(beforeDrag)
-  await page.getByRole('combobox', { name: 'Sistema do veículo' }).selectOption('cooling')
+
   await navigation.getByRole('button', { name: 'Focar peça' }).click()
-  await expect(canvas).toHaveAttribute('data-navigation', 'walk')
+  await expect(canvas).toHaveAttribute('data-navigation', 'orbit')
   await page.getByRole('button', { name: 'Ver tudo' }).click()
-  await expect(page.getByRole('combobox', { name: 'Posição da câmera' })).toHaveValue('vehicle')
-  await expect(page.getByRole('combobox', { name: 'Sistema do veículo' })).toHaveValue('overview')
-  await expect(canvas).toHaveAttribute('data-navigation', 'walk')
+  await expect(canvas).toHaveAttribute('data-navigation', 'orbit')
+
   await page.setViewportSize({ width: 390, height: 844 })
-  await expect(page.getByRole('button', { name: 'Olhar para a esquerda' })).toBeInViewport()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
 })
 
@@ -919,4 +918,102 @@ test('controla camadas removíveis, capô/portas articulados, freios ABS e suspe
     requestAnimationFrame(next)
   }))
   await page.screenshot({ path: testInfo.outputPath('car-suspension-steering.png') })
+})
+
+test('valida o Shell de 3 Pilares SOTA no desktop (Conhecer, Entender, Diagnosticar & Consertar e Câmbio JH3)', async ({ page }) => {
+  const consoleErrors: string[] = []
+  const notFoundUrls: string[] = []
+  page.on('console', msg => {
+    if (msg.type() === 'error') consoleErrors.push(msg.text())
+  })
+  page.on('response', res => {
+    if (res.status() === 404) notFoundUrls.push(res.url())
+  })
+
+  await page.goto('/')
+  const stage = page.getByTestId('stage')
+  await expect(stage).toHaveAttribute('data-state', 'ready')
+  const stageBox = (await stage.boundingBox())!
+  expect(stageBox.height).toBeGreaterThanOrEqual(480)
+  expect(notFoundUrls).toEqual([])
+  expect(consoleErrors).toEqual([])
+
+  // Pilar Conhecer -> aba Referência -> Fusíveis & Relés + Onde fica?
+  await page.getByTestId('pillar-know').click()
+  await expect(page.getByTestId('pillar-know')).toHaveAttribute('aria-pressed', 'true')
+  const inspector = page.getByRole('complementary', { name: 'Inspetor técnico' })
+  await inspector.getByRole('tab', { name: 'Referência' }).click()
+  await inspector.getByRole('tab', { name: 'Fusíveis & Relés' }).click()
+  await expect(inspector.getByRole('searchbox', { name: 'Buscar fusível ou sintoma' })).toBeVisible()
+  await inspector.getByRole('button', { name: /Cofre do motor \(UPC\)/ }).click()
+  await expect(inspector.getByText(/F\d+|R\d+/).first()).toBeVisible()
+
+  await inspector.getByRole('tab', { name: 'Onde fica?' }).click()
+  await expect(inspector.getByRole('button', { name: /Localizar no 3D/ }).first()).toBeVisible()
+  await inspector.getByRole('button', { name: /Localizar no 3D/ }).first().click()
+  await expect(stage).toHaveAttribute('data-state', 'ready')
+
+  // Câmbio JH3: selecionar chip Câmbio e confirmar botões 1ª..5ª + Ré visíveis sem corte
+  await inspector.getByRole('tab', { name: 'Controles' }).click()
+  await page.getByRole('button', { name: 'Câmbio', exact: true }).click()
+  const gearbox = page.getByRole('region', { name: 'Câmbio manual JH3' })
+  await expect(gearbox).toBeVisible()
+  const gearboxBox = (await gearbox.boundingBox())!
+  for (const label of ['1ª', '2ª', '3ª', '4ª', '5ª', 'Ré']) {
+    const btn = gearbox.getByRole('button', { name: new RegExp(label) })
+    await expect(btn).toBeVisible()
+    const box = (await btn.boundingBox())!
+    expect(box.width).toBeGreaterThan(24)
+    expect(box.x + box.width).toBeLessThanOrEqual(gearboxBox.x + gearboxBox.width + 2)
+  }
+
+  // Pilar Entender -> alternar Leigo / Mecânico e navegar em uma Cadeia Causa-Efeito
+  await page.getByTestId('pillar-understand').click()
+  await expect(page.getByTestId('pillar-understand')).toHaveAttribute('aria-pressed', 'true')
+  const understand = page.getByRole('region', { name: 'Pilar Entender Profundamente' })
+  await expect(understand).toBeVisible()
+  const mechanicBtn = understand.getByRole('button', { name: 'Mecânico', exact: true })
+  await mechanicBtn.click()
+  await expect(mechanicBtn).toHaveAttribute('aria-pressed', 'true')
+  await understand.getByRole('button', { name: 'Leigo', exact: true }).click()
+  await understand.getByRole('tab', { name: 'Cadeias Causa-Efeito' }).click()
+  const nextStepBtn = understand.getByRole('button', { name: /Próximo/i })
+  if (await nextStepBtn.isVisible()) {
+    await nextStepBtn.click()
+  }
+
+  // Pilar Diagnosticar & Consertar -> buscar P0300 -> abrir árvore -> SafetyGateBanner -> guia DIY
+  await page.getByTestId('pillar-fix').click()
+  await expect(page.getByTestId('pillar-fix')).toHaveAttribute('aria-pressed', 'true')
+  const diag = page.getByRole('region', { name: 'Central de diagnóstico' })
+  await diag.getByRole('searchbox', { name: 'Buscar sintoma ou código DTC' }).fill('P0300')
+  await diag.getByRole('button', { name: /P0300/ }).first().click()
+  await expect(page.locator('.safety-gate-banner').first()).toBeVisible()
+  await expect(page.getByText(/Alta prob\.|Média prob\./).first()).toBeVisible()
+  const diyBtn = page.getByRole('button', { name: /Guia DIY|Abrir guia|Passo a passo/i }).first()
+  if (await diyBtn.isVisible()) {
+    await diyBtn.click()
+    await expect(page.locator('.safety-gate-banner').first()).toBeVisible()
+  }
+})
+
+test('valida o Shell de 3 Pilares e MobilePeekSheet no celular 390x844 @mobile', async ({ page }) => {
+  const stage = page.getByTestId('stage')
+  await expect(stage).toHaveAttribute('data-state', 'ready')
+
+  const stageBox = (await stage.boundingBox())!
+  expect(stageBox.y).toBeLessThan(180)
+  expect(stageBox.height).toBeGreaterThanOrEqual(360)
+
+  // Expandir MobilePeekSheet e navegar entre os 3 pilares sem estourar largura horizontal
+  const expandHandle = page.getByRole('button', { name: /Expandir painel inferior|Recolher painel inferior/ })
+  await expect(expandHandle).toBeVisible()
+  await expandHandle.click()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(395)
+
+  for (const pillarId of ['pillar-understand', 'pillar-fix', 'pillar-know'] as const) {
+    await page.getByTestId(pillarId).click()
+    await expect(page.getByTestId(pillarId)).toHaveAttribute('aria-pressed', 'true')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(395)
+  }
 })

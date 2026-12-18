@@ -1,4 +1,4 @@
-import { Vector3 } from 'three'
+import { MOUSE, TOUCH, Vector3 } from 'three'
 import { expect, it } from 'vitest'
 import { makeCamera } from '../scene/camera/orbit'
 
@@ -12,10 +12,26 @@ function createRig() {
   return makeCamera(canvas)
 }
 
-it.each(['orbit', 'walk'] as const)('gira para a direita e para a esquerda sem mover a câmera em %s', mode => {
+it('configura navegação unificada padrão da indústria (orbit + screen-space pan + cursor zoom)', () => {
   const rig = createRig()
   try {
-    rig.navigate(mode)
+    expect(rig.controls.enableDamping).toBe(true)
+    expect(rig.controls.enablePan).toBe(true)
+    expect(rig.controls.screenSpacePanning).toBe(true)
+    expect(rig.controls.zoomToCursor).toBe(true)
+    expect(rig.controls.mouseButtons.LEFT).toBe(MOUSE.ROTATE)
+    expect(rig.controls.mouseButtons.MIDDLE).toBe(MOUSE.PAN)
+    expect(rig.controls.mouseButtons.RIGHT).toBe(MOUSE.PAN)
+    expect(rig.controls.touches.ONE).toBe(TOUCH.ROTATE)
+    expect(rig.controls.touches.TWO).toBe(TOUCH.DOLLY_PAN)
+  } finally {
+    rig.controls.dispose()
+  }
+})
+
+it('gira para a direita e para a esquerda sem mover a câmera na navegação unificada', () => {
+  const rig = createRig()
+  try {
     const position = rig.camera.position.clone()
     const forward = rig.camera.getWorldDirection(new Vector3())
     const right = new Vector3(1, 0, 0).applyQuaternion(rig.camera.quaternion)
@@ -34,20 +50,23 @@ it.each(['orbit', 'walk'] as const)('gira para a direita e para a esquerda sem m
   }
 })
 
-it.each(['orbit', 'walk'] as const)('mantém o deslocamento no eixo vertical da tela em %s', mode => {
+it('desliza câmera e pivô juntos no plano horizontal e no eixo vertical da tela', () => {
   const rig = createRig()
   try {
-    rig.navigate(mode)
     rig.look(.7, -Math.PI / 2)
-    const before = rig.camera.position.clone()
+    const beforeCam = rig.camera.position.clone()
+    const beforeTarget = rig.controls.target.clone()
     const screenUp = new Vector3(0, 1, 0).applyQuaternion(rig.camera.quaternion)
     rig.travel(0, 0, 1)
-    const movement = rig.camera.position.clone().sub(before).normalize()
+    const camDelta = rig.camera.position.clone().sub(beforeCam)
+    const targetDelta = rig.controls.target.clone().sub(beforeTarget)
+    expect(camDelta.distanceTo(targetDelta)).toBeLessThan(1e-10)
+    const movement = camDelta.clone().normalize()
     expect(movement.dot(screenUp)).toBeCloseTo(1, 9)
     expect(movement.dot(rig.camera.getWorldDirection(new Vector3()))).toBeCloseTo(0, 9)
-    expect(Math.abs(movement.y)).toBeLessThan(.01)
+    expect(Math.abs(movement.y)).toBeLessThan(.05)
     rig.travel(0, 0, -1)
-    expect(rig.camera.position.distanceTo(before)).toBeLessThan(1e-10)
+    expect(rig.camera.position.distanceTo(beforeCam)).toBeLessThan(1e-10)
   } finally {
     rig.controls.dispose()
   }

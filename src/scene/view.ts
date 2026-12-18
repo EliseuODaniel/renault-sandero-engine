@@ -5,6 +5,7 @@ import type { GearId } from '../engine/kinematics/transmission'
 import type { WasherCommand, WasherFault } from '../engine/kinematics/washer'
 import type { PaintId, WheelStyle } from '../engine/specifications/sandero-trim'
 import type { Fuel } from '../engine/telemetry/performance'
+import type { ActiveFaultOverlay, AudienceLevel, PillarId } from '../data/schema'
 export const modes = [
   { id: 'assembly', label: 'Montado', detail: 'Vista externa' },
   { id: 'cutaway', label: 'Corte técnico', detail: 'Seção longitudinal' },
@@ -17,8 +18,6 @@ export const modes = [
 ] as const
 export type Mode = typeof modes[number]['id']
 export type CameraView = 'studio' | 'front' | 'top' | 'timing' | 'exhaust' | 'fuel' | 'chamber' | 'vehicle' | 'cockpit'
-export type Navigation = 'walk' | 'orbit'
-export const defaultNavigation: Navigation = 'walk'
 
 export type CarLayerId = 'body' | 'interior' | 'engineBay' | 'wheels'
 export type CarLayers = Record<CarLayerId, boolean>
@@ -141,10 +140,16 @@ export type SceneOptions = {
   hazardLights?: boolean
   wipersActive?: boolean
   guideVisual?: GuideVisual
+  pillar?: PillarId
+  ghostParts?: readonly PartKind[]
+  highlightParts?: readonly PartKind[]
+  activeFault?: ActiveFaultOverlay | null
+  audienceLevel?: AudienceLevel
 }
 
 export function showsOil(options: SceneOptions) {
   if (options.guideVisual) return options.guideVisual.flow === 'lubrication'
+  if (options.systemFlows === false) return false
   if (options.didactic || options.stripHousing) return true
   const engineCut = options.mode === 'cutaway' && (!options.vehicleScope || options.vehicleView === 'overview')
   return engineCut || options.vehicleScope && options.vehicleView === 'lubrication' &&

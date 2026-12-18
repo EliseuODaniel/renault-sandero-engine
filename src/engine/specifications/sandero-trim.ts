@@ -105,7 +105,7 @@ export const paintOrder: readonly PaintId[] = [
 export const defaultPaint: PaintId = 'prata-etoile'
 
 export type WheelStyle = 'magiceo' | 'vibe'
-export const defaultWheelStyle: WheelStyle = 'magiceo'
+export const defaultWheelStyle: WheelStyle = 'vibe'
 
 export type ExteriorLightsState = {
   lowBeam: boolean
@@ -129,7 +129,7 @@ export function computeExteriorLights(params: {
   const { headlightsOn, hazardOn, brakeLevel, gear, wheelStyle, washerFault = 'none', timeSec } = params
   const brakeLights = brakeLevel > 0.04 ? Math.min(1, 0.35 + brakeLevel * 0.65) : 0
   const reverseRequested = gear === 'R'
-  // No Sandero 2018, o Fusível F15 (15 A) protege tanto a bomba do lavador quanto a luz de ré!
+  // No Sandero II 2018 (B52), o Fusível F17 / F25 (15 A, conforme lote/chicote) protege bomba do lavador e luz de ré (confirme o pictograma no verso da tampa do painel).
   const reverseBlockedByF15 = reverseRequested && washerFault === 'fuse'
   const reverseLight = reverseRequested && !reverseBlockedByF15
   const hazardBlink = hazardOn && Math.floor(timeSec * 2.8) % 2 === 0
@@ -240,7 +240,7 @@ export function computeClusterTelemetry(params: {
   const ecoTip = !engineOn
     ? 'Motor pronto · dê a partida para avaliar condução'
     : gear === 'R'
-      ? (washerFault === 'fuse' ? 'Atenção: Fusível F15 aberto (sem luz de ré)' : 'Câmera de ré ativa · linhas dinâmicas')
+      ? (washerFault === 'fuse' ? 'Atenção: Fusível F17 / F25 (15 A) aberto (sem luz de ré — confirme o pictograma no verso da tampa do painel)' : 'Câmera de ré ativa · linhas dinâmicas')
       : gsi === 'up'
         ? 'Eco Coaching: suba uma marcha para economizar'
         : effectiveRpm > 4500
