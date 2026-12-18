@@ -1,23 +1,24 @@
 # Renault 1.0 SCe · Sandero 2018
 
-Simulador de bancada do B4D HS brasileiro. O modelo e a iluminação são gerados em tempo real em Three.js. Cada cilindro percorre os quatro tempos nos seus próprios 720° de ciclo, e o motor pode ser inspecionado em movimento ou congelado em qualquer ângulo.
+Simulador 3D interativo do **Renault Sandero 1.0 SCe 2018 (B4D HS · Brasil)** construído em **React, TypeScript e Three.js (WebGL 2)**. O modelo do motor, carroceria, câmbio manual JH3, freios ABS, suspensão McPherson, direção eletro-hidráulica e lavador bidirecional 12 V rodam em tempo real no navegador, organizados em três pilares: **Conhecer**, **Entender** e **Diagnosticar & Consertar**.
 
 ## Executar
 
-Use Node.js 20.19+ ou 22.12+ e um navegador com WebGL 2. A partir da raiz de `generative-art`:
+Use Node.js 20.19+ ou 22.12+ e um navegador com WebGL 2:
 
 ```sh
-cd works/renault-sandero-engine
+git clone https://github.com/EliseuODaniel/renault-sandero-engine.git
+cd renault-sandero-engine
 npm install
 npm run dev
 ```
 
-Abra o endereço impresso pelo Vite. Para compilar a aplicação, execute `npm run build`. O resultado estático em `dist/` pode ser servido em um subdiretório HTTP.
+Abra o endereço impresso pelo Vite (`http://localhost:5173/`). Para compilar a aplicação, execute `npm run build`. O resultado estático em `dist/` pode ser servido em qualquer hospedagem estática.
 
 ```sh
-npm test
+npm test                  # 66 testes unitários e de contrato (Vitest)
 npx playwright install chromium
-npm run test:e2e
+npm run test:e2e          # Testes de interface e auditoria geométrica (Playwright)
 ```
 
 Os testes de interface podem usar o Chrome instalado com `PLAYWRIGHT_CHANNEL=chrome` no ambiente. Eles capturam os modos de inspeção, vistas dos sistemas, a vista móvel e a curva de pressão em `test-results/`.
@@ -30,10 +31,7 @@ Os testes de interface podem usar o Chrome instalado com `PLAYWRIGHT_CHANNEL=chr
 - Em **Injeção**, selecione um cilindro e use **Congelar jato** para ver o combustível sair da ponta do injetor para o duto, antes das válvulas de admissão. O dourado indica o jato no duto. Use **Ver mistura entrar** para ver o fluxo azul passar pelas válvulas depois que o injetor fecha. A duração, o ângulo e a dispersão são ilustrativos. [Catálogo Renault 2018](https://autocatalogarchive.com/wp-content/uploads/2019/04/Renault-Sandero-2018-BR.pdf) · [Referência física do injetor Gauss GI9188](https://www.gauss.com.br/uploads/2024/10/23/mLV4UL1nkR4PeCIXECtksJoTwrLZZvkXxxR1UjN5.pdf)
 - Em **Peças**, pesquise em português ou inglês. Selecione um resultado, isole a peça ou execute a demonstração quando disponível.
 - Ative **Sistemas** para acrescentar o cofre e o assoalho à cena. Escolha **Visão geral** ou foque em um circuito. Aplique os mesmos modos de inspeção ao escopo ativo. O corte das peças externas é esquemático. Selecione o filtro de ar, a bomba de combustível ou a embreagem em **Peças** para revelar o componente na carcaça. Use **Isolar** para inspecioná-lo sozinho.
-- O modo padrão é **Drone**. Arraste com o botão esquerdo ou com um dedo para orbitar e clique na cena para usar o teclado. **W/S** avançam ou recuam na direção do olhar, **A/D** movem para os lados e **Q/E** movem para baixo ou para cima em relação à tela. O botão direito desloca a vista e a roda aproxima ou afasta sob o cursor, como em **Girar**. [Blender, navegação em voo](https://docs.blender.org/manual/en/latest/editors/3dview/navigate/walk_fly.html)
-- Use **Girar** para orbitar. A roda aproxima o ponto sob o cursor. No toque, use pinça para aproximar e dois dedos para deslocar. Use **Focar peça**, duplo clique na cena ou **F** para enquadrar uma peça. **Superior** mostra o conjunto por cima e **Ver tudo** retorna à visão geral. [SketchUp, navegação no modelo](https://help.sketchup.com/en/sketchup/viewing-model)
-- As setas do teclado e os botões de seta mudam a direção do olhar. Esquerda e direita giram a câmera no lugar, enquanto acima e abaixo inclinam a vista.
-- **Q/E** seguem o eixo vertical da tela nos dois modos. Ao apontar a câmera para baixo, o movimento atravessa a cena com pouca variação de altura. **Focar peça** e **Ver tudo** preservam o modo ativo.
+- **Navegação 3D unificada** (padrão Sketchfab / `<model-viewer>` / Autodesk Viewer): arraste com o botão esquerdo (ou 1 dedo no celular) para orbitar; arraste com o botão direito, botão do meio ou `Shift` + esquerdo (ou 2 dedos no celular) para mover a câmera lateralmente (*screen-space pan*); use o scroll para zoom direcionado ao cursor; dê duplo clique em qualquer peça para focar ou no fundo vazio para restaurar a vista; `W/A/S/D`, `Q/E`, setas, `F` e `R` ficam sempre disponíveis sem precisar trocar de modo.
 - Em **Ajustes**, altere fase, duração, levantamento, biela, combustível e qualidade gráfica. A taxa geométrica exibida muda com o comprimento da biela, mantendo fixos bloco, pistão e cabeçote. A qualidade alta ativa oclusão ambiente (GTAO) e bloom. A qualidade adaptativa ajusta a resolução conforme o tempo de quadro.
 - **Gráficos da simulação** acompanha o ângulo ou a rotação atual. Use o cursor ou as setas do teclado para consultar outros valores.
 - Ao ligar, o motor parte de 950 rpm. Segure **Acelerar** para subir o giro e solte para voltar ao **RPM alvo**. **Desacelerar** reduz progressivamente até a marcha lenta. O campo **RPM alvo** permite sustentar outra rotação e o conta-giros acompanha a rotação efetiva.
